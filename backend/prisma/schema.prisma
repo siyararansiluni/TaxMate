@@ -104,7 +104,7 @@ model income_categories {
   income_records income_records[]
 }
 
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This table contains check constraints and requires additional setup for migrations.
 model income_records {
   income_id            String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   taxpayer_id          String                @db.Uuid
@@ -114,12 +114,13 @@ model income_records {
   amount               Decimal               @db.Decimal(15, 2)
   income_date          DateTime              @db.Date
   description          String?
-  details Json @default("{}") @db.JsonB
+  details              Json?                  @default("{}") @db.JsonB
   created_at           DateTime              @default(now()) @db.Timestamptz(6)
   updated_at           DateTime              @default(now()) @db.Timestamptz(6)
+
   income_categories    income_categories     @relation(fields: [category_id], references: [category_id], onDelete: NoAction, onUpdate: NoAction)
   taxpayer_employments taxpayer_employments? @relation(fields: [employment_id, taxpayer_id], references: [employment_id, taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
-  tax_periods          tax_periods           @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
+  tax_periods          tax_periods            @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
   taxpayer_profiles    taxpayer_profiles     @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
 }
 

@@ -2,7 +2,8 @@ import express from "express";
 import cors from "cors";
 
 import authRoutes from "./routes/auth.routes.js";
-
+import { checkJwt } from "./config/auth0.js";
+import incomeRoutes from "./routes/income.routes.js";
 const app = express();
 
 // Global middleware
@@ -24,6 +25,7 @@ app.use(express.json());
 
 
 app.use("/api/auth", authRoutes);
+app.use("/api/income", checkJwt, incomeRoutes);
 // Health check endpoint
 app.get("/health", (_req, res) => {
   res.status(200).json({
