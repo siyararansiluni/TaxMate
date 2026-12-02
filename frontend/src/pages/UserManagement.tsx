@@ -8,7 +8,7 @@ import {
 
 import { getAccessToken } from '../auth/session'
 
-type UserRole = 'Tax Payer' | 'Tax Advisor' 
+type UserRole = 'Tax Payer' | 'Tax Advisor'
 type AccountStatus = 'Active' | 'Pending Approval' | 'Deactivated'
 type RoleFilter = 'All roles' | UserRole
 
@@ -37,8 +37,8 @@ interface AdminUsersResponse {
 function mapApiUser(user: ApiUser): User {
   const roleNames: Record<string, UserRole> = {
     TAXPAYER: 'Tax Payer',
-    ADVISOR: 'Tax Advisor',}
-   
+    ADVISOR: 'Tax Advisor',
+  }
 
   const statusNames: Record<string, AccountStatus> = {
     ACTIVE: 'Active',
@@ -75,6 +75,7 @@ export default function UserManagement() {
   const [appliedRole, setAppliedRole] = useState<RoleFilter>('All roles')
   const [viewingUser, setViewingUser] = useState<User | null>(null)
   const [managingUser, setManagingUser] = useState<User | null>(null)
+  const [deletingUser, setDeletingUser] = useState<User | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -104,11 +105,13 @@ export default function UserManagement() {
         }
 
         const loadedUsers = result.data
-  .filter(
-    (user) =>
-      !user.user_roles.some(({ roles }) => roles.role_name === 'ADMIN'),
-  )
-  .map(mapApiUser)
+          .filter(
+            (user) =>
+              !user.user_roles.some(
+                ({ roles }) => roles.role_name === 'ADMIN',
+              ),
+          )
+          .map(mapApiUser)
 
         if (!cancelled) {
           setUsers(loadedUsers)
@@ -134,10 +137,15 @@ export default function UserManagement() {
   }, [])
 
   useEffect(() => {
-    if (!viewingUser && !managingUser) return
+    if (!viewingUser && !managingUser && !deletingUser) return
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        // If the delete popup is open, close only that one first
+        if (deletingUser) {
+          setDeletingUser(null)
+          return
+        }
         setViewingUser(null)
         setManagingUser(null)
       }
@@ -145,7 +153,7 @@ export default function UserManagement() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [viewingUser, managingUser])
+  }, [viewingUser, managingUser, deletingUser])
 
   const filteredUsers = useMemo(() => {
     const search = appliedSearch.trim().toLowerCase()
@@ -181,21 +189,22 @@ export default function UserManagement() {
     )
   }
 
+  // Opens the custom confirmation popup (replaces window.confirm)
   function deleteUser(user: User) {
-    const confirmed = window.confirm(
-      `Delete ${user.name}? This action cannot be undone.`,
-    )
+    setDeletingUser(user)
+  }
 
-    if (!confirmed) return
-
+  // Runs when the admin clicks "Yes, delete" in the popup
+  function confirmDeleteUser(user: User) {
     setUsers((currentUsers) =>
       currentUsers.filter((currentUser) => currentUser.id !== user.id),
     )
     setManagingUser(null)
+    setDeletingUser(null)
   }
 
   return (
-    <div className="p-5 sm:p-6 lg:p-8">
+    <div className="px-5 pb-5 pt-1 sm:px-6 sm:pb-6 sm:pt-2 lg:px-8 lg:pb-8 lg:pt-3">
       <header>
         <h1 className="text-2xl font-bold text-[#173453] sm:text-[28px]">
           User Management
@@ -206,13 +215,9 @@ export default function UserManagement() {
       </header>
 
       <section className="mt-6">
-        <h2 className="text-base font-semibold text-[#173453]">
-          User directory
-        </h2>
-
         <form
           onSubmit={applyFilters}
-          className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:items-end"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:items-end"
         >
           <div>
             <label
@@ -241,8 +246,7 @@ export default function UserManagement() {
                 if (
                   role === 'All roles' ||
                   role === 'Tax Payer' ||
-                  role === 'Tax Advisor' 
-                  
+                  role === 'Tax Advisor'
                 ) {
                   setRoleDraft(role)
                 }
@@ -252,7 +256,6 @@ export default function UserManagement() {
               <option value="All roles">All roles</option>
               <option value="Tax Payer">Tax Payer</option>
               <option value="Tax Advisor">Tax Advisor</option>
-          
             </select>
 
             <svg
@@ -392,10 +395,7 @@ export default function UserManagement() {
       </section>
 
       {viewingUser && (
-        <ModalShell
-          title="User Details"
-          onClose={() => setViewingUser(null)}
-        >
+        <ModalShell title="User Details" onClose={() => setViewingUser(null)}>
           <UserSummary user={viewingUser} />
 
           <div className="space-y-3 px-5 pb-5">
@@ -420,11 +420,8 @@ export default function UserManagement() {
         </ModalShell>
       )}
 
-      {managingUser && (
-        <ModalShell
-          title="Manage User"
-          onClose={() => setManagingUser(null)}
-        >
+      {managingUser && !deletingUser && (
+        <ModalShell title="Manage User" onClose={() => setManagingUser(null)}>
           <UserSummary user={managingUser} />
 
           <div className="px-5 pb-5">
@@ -455,9 +452,7 @@ export default function UserManagement() {
             <button
               type="button"
               disabled={managingUser.status === 'Deactivated'}
-              onClick={() =>
-                updateUserStatus(managingUser.id, 'Deactivated')
-              }
+              onClick={() => updateUserStatus(managingUser.id, 'Deactivated')}
               className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Deactivate
@@ -473,6 +468,22 @@ export default function UserManagement() {
             </button>
           </div>
         </ModalShell>
+      )}
+
+      {deletingUser && (
+        <DeleteUserModal
+          user={deletingUser}
+          onCancel={() => setDeletingUser(null)}
+          onConfirm={() => confirmDeleteUser(deletingUser)}
+          onDeactivate={
+            deletingUser.status !== 'Deactivated'
+              ? () => {
+                  updateUserStatus(deletingUser.id, 'Deactivated')
+                  setDeletingUser(null)
+                }
+              : undefined
+          }
+        />
       )}
     </div>
   )
@@ -592,6 +603,131 @@ function ModalShell({
         </header>
 
         {children}
+      </section>
+    </div>
+  )
+}
+
+function DeleteUserModal({
+  user,
+  onCancel,
+  onConfirm,
+  onDeactivate,
+}: {
+  user: User
+  onCancel: () => void
+  onConfirm: () => void
+  onDeactivate?: () => void
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      onClick={onCancel}
+    >
+      <section
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="delete-user-title"
+        className="relative w-full max-w-md overflow-hidden rounded-xl bg-white p-5 shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Close dialog"
+          className="absolute right-3 top-3 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="h-4 w-4"
+            aria-hidden="true"
+          >
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
+
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-5 w-5"
+            aria-hidden="true"
+          >
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+          </svg>
+        </div>
+
+        <h2
+          id="delete-user-title"
+          className="mt-3 text-center text-lg font-bold text-[#173453]"
+        >
+          Delete this user?
+        </h2>
+        <p className="mt-1 text-center text-sm text-slate-500">
+          This will permanently remove the account and the user will lose access
+          to TaxMate. This action can&apos;t be undone.
+        </p>
+
+        <div className="mt-4 flex items-center gap-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-blue-200 bg-white text-blue-400">
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="h-5 w-5"
+              aria-hidden="true"
+            >
+              <path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.1 0-7.5 2.1-7.5 4.7V21h15v-2.3c0-2.6-3.4-4.7-7.5-4.7Z" />
+            </svg>
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-[#173453]">
+              {user.name}
+            </p>
+            <p className="truncate text-xs text-slate-500">{user.email}</p>
+          </div>
+          <span className="shrink-0 rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700">
+            {user.role}
+          </span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            autoFocus
+            onClick={onCancel}
+            className="rounded-md border border-blue-200 bg-white px-3 py-2.5 text-sm font-semibold text-blue-600 hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="rounded-md bg-red-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2"
+          >
+            Yes, delete
+          </button>
+        </div>
+
+        {onDeactivate && (
+          <p className="mt-3 text-center text-xs text-slate-500">
+            Not sure? You can{' '}
+            <button
+              type="button"
+              onClick={onDeactivate}
+              className="font-semibold text-blue-600 hover:underline"
+            >
+              deactivate
+            </button>{' '}
+            the account instead.
+          </p>
+        )}
       </section>
     </div>
   )
