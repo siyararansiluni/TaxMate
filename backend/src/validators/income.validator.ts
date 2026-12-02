@@ -10,4 +10,8 @@ export const createIncomeSchema = z.object({
   description: z.string().trim().max(500).nullable().optional(),
 });
 
-export const updateIncomeSchema = createIncomeSchema.partial();
+export const updateIncomeSchema = createIncomeSchema
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field must be provided for update",
+  });
