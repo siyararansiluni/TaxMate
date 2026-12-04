@@ -2,8 +2,8 @@ import express from "express";
 import cors from "cors";
 
 import authRoutes from "./routes/auth.routes.js";
-
 import adminRoutes from "./routes/admin.routes.js";
+import taxRuleRoutes from "./routes/taxRule.routes.js";
 
 const app = express();
 
@@ -21,11 +21,14 @@ app.use(
     origin: allowedOrigins,
   })
 );
+
 app.use(express.json());
 
-
-
+// Routes
 app.use("/api/auth", authRoutes);
+app.use("/api/admin", adminRoutes);
+app.use("/api/admin/tax-rules", taxRuleRoutes);
+
 // Health check endpoint
 app.get("/health", (_req, res) => {
   res.status(200).json({
@@ -33,7 +36,5 @@ app.get("/health", (_req, res) => {
     message: "TaxMate backend is running",
   });
 });
-
-app.use("/api/admin", adminRoutes);
 
 export default app;
