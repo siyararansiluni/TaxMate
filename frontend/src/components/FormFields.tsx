@@ -31,11 +31,35 @@ export function PasswordField({
   ...rest
 }: BaseProps & InputHTMLAttributes<HTMLInputElement>) {
   const [show, setShow] = useState(false)
+  const password = typeof rest.value === 'string' ? rest.value : ''
+
+  const checks = [
+    password.length >= 8,
+    password.length >= 12,
+    /[a-z]/.test(password) && /[A-Z]/.test(password),
+    /\d/.test(password),
+    /[^A-Za-z0-9]/.test(password),
+  ]
+
+  const score = checks.filter(Boolean).length
+  const filledBars = password ? Math.max(score, 1) : 0
+  const strengthLabel =
+    !password ? '' :
+    score <= 1 ? 'Weak' :
+    score === 2 ? 'Fair' :
+    score <= 4 ? 'Good' : 'Strong'
+
+  const strengthColor =
+    score <= 1 ? 'bg-red-500' :
+    score === 2 ? 'bg-orange-500' :
+    score <= 4 ? 'bg-amber-500' : 'bg-green-600'
+
   return (
     <div>
       <label htmlFor={id} className={labelClass}>
         {label}
       </label>
+
       <div className="relative">
         <input
           id={id}
@@ -76,6 +100,35 @@ export function PasswordField({
           </svg>
         </button>
       </div>
+
+      {password && (
+        <div className="mt-2" aria-live="polite">
+          <div
+            className="flex gap-1"
+            role="meter"
+            aria-label="Password strength"
+            aria-valuemin={0}
+            aria-valuemax={5}
+            aria-valuenow={score}
+          >
+            {Array.from({ length: 5 }, (_, index) => (
+              <span
+                key={index}
+                className={`h-1.5 flex-1 rounded-full ${
+                  index < filledBars ? strengthColor : 'bg-slate-200'
+                }`}
+              />
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-slate-600">
+            Password strength: {strengthLabel}
+          </p>
+          <p className="text-xs text-slate-500">
+            Use 8+ characters, uppercase and lowercase letters, a number, and a symbol.
+          </p>
+        </div>
+      )}
+
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
     </div>
   )

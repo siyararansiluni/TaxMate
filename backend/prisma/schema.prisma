@@ -28,7 +28,8 @@ model advisor_profiles {
   qualifications       String?
   experience_years     Int?
   specialization       String?                @db.VarChar(150)
-  bio                  String?
+  registration_number  String?                @unique(map: "uq_advisor_profiles_registration_number")
+  nic                  String?                @unique(map: "uq_advisor_profiles_nic")
   phone                String?                @db.VarChar(20)
   created_at           DateTime               @default(now()) @db.Timestamptz(6)
   updated_at           DateTime               @default(now()) @db.Timestamptz(6)

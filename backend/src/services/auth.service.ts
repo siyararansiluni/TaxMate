@@ -1,10 +1,11 @@
-
 import { prisma } from "../config/database.js";
 
 import {
   createAuth0User,
   deleteAuth0User,
+  isAuth0EmailVerified,
   loginWithAuth0,
+  sendVerificationEmail,
 } from "./auth0.service.js";
 
 import type {
@@ -15,7 +16,6 @@ import type {
 
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-// Auth0 configuration for JWT verification
 const auth0Domain = process.env.AUTH0_DOMAIN;
 const auth0Audience = process.env.AUTH0_AUDIENCE;
 
@@ -23,14 +23,36 @@ if (!auth0Domain || !auth0Audience) {
   throw new Error("Auth0 JWT verification environment variables are missing");
 }
 
-// Auth0 public signing keys
 const JWKS = createRemoteJWKSet(
   new URL(`https://${auth0Domain}/.well-known/jwks.json`)
 );
 
-// ========================================
-// REGISTER TAXPAYER
-// ========================================
+async function withAuth0Cleanup<T>(
+  auth0UserId: string,
+  operation: () => Promise<T>
+): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    try {
+      await deleteAuth0User(auth0UserId);
+    } catch (cleanupError) {
+      console.error("Failed to clean up Auth0 user:", cleanupError);
+    }
+
+    throw error;
+  }
+}
+
+async function trySendVerificationEmail(userId: string): Promise<boolean> {
+  try {
+    await sendVerificationEmail(userId);
+    return true;
+  } catch (error) {
+    console.error("Failed to send verification email:", error);
+    return false;
+  }
+}
 
 export async function registerTaxpayer(input: RegisterInput) {
   const existingUser = await prisma.users.findFirst({
@@ -47,40 +69,34 @@ export async function registerTaxpayer(input: RegisterInput) {
   }
 
   const existingProfile = await prisma.taxpayer_profiles.findFirst({
-    where: {
-      nic: input.nic,
-    },
+    where: { nic: input.nic },
   });
 
   if (existingProfile) {
     throw new Error("An account with this NIC already exists");
   }
 
-  // 1. Check TAXPAYER role FIRST
-const taxpayerRole = await prisma.roles.findUnique({
-  where: {
-    role_name: "TAXPAYER",
-  },
-});
+  const taxpayerRole = await prisma.roles.findUnique({
+    where: { role_name: "TAXPAYER" },
+  });
 
-if (!taxpayerRole) {
-  throw new Error("TAXPAYER role not found in database");
-}
+  if (!taxpayerRole) {
+    throw new Error("TAXPAYER role not found in database");
+  }
 
-// 2. Create Auth0 account SECOND
-const auth0UserId = await createAuth0User({
-  email: input.email,
-  password: input.password,
-  full_name: input.full_name,
-});
+  const auth0UserId = await createAuth0User({
+    email: input.email,
+    password: input.password,
+    full_name: input.full_name,
+  });
 
-  try {
-    const result = await prisma.$transaction(async (tx) => {
+  const result = await withAuth0Cleanup(auth0UserId, () =>
+    prisma.$transaction(async (tx) => {
       const user = await tx.users.create({
         data: {
           auth0_user_id: auth0UserId,
           email: input.email,
-          account_status: "ACTIVE",
+          account_status: "PENDING_VERIFICATION",
         },
       });
 
@@ -105,23 +121,13 @@ const auth0UserId = await createAuth0User({
         full_name: profile.full_name,
         role: "TAXPAYER",
       };
-    });
+    })
+  );
 
-    return result;
-  } catch (error) {
-    try {
-      await deleteAuth0User(auth0UserId);
-    } catch (cleanupError) {
-      console.error("Failed to clean up Auth0 user:", cleanupError);
-    }
+  const verificationEmailSent = await trySendVerificationEmail(auth0UserId);
 
-    throw error;
-  }
+  return { ...result, verificationEmailSent };
 }
-
-// ========================================
-// REGISTER ADVISOR
-// ========================================
 
 export async function registerAdvisor(input: RegisterAdvisorInput) {
   const existingUser = await prisma.users.findFirst({
@@ -136,11 +142,24 @@ export async function registerAdvisor(input: RegisterAdvisorInput) {
   if (existingUser) {
     throw new Error("An account with this email already exists");
   }
+  const existingNic = await prisma.advisor_profiles.findFirst({
+  where: { nic: input.nic },
+});
+
+if (existingNic) {
+  throw new Error("An advisor with this NIC already exists");
+}
+
+const existingRegistrationNumber = await prisma.advisor_profiles.findFirst({
+  where: { registration_number: input.registration_number },
+});
+
+if (existingRegistrationNumber) {
+  throw new Error("An advisor with this registration number already exists");
+}
 
   const advisorRole = await prisma.roles.findUnique({
-    where: {
-      role_name: "ADVISOR",
-    },
+    where: { role_name: "ADVISOR" },
   });
 
   if (!advisorRole) {
@@ -161,13 +180,13 @@ export async function registerAdvisor(input: RegisterAdvisorInput) {
     "10+ years": 10,
   };
 
-  try {
-    return await prisma.$transaction(async (tx) => {
+  const result = await withAuth0Cleanup(auth0UserId, () =>
+    prisma.$transaction(async (tx) => {
       const user = await tx.users.create({
         data: {
           auth0_user_id: auth0UserId,
           email: input.email,
-          account_status: "ACTIVE",
+          account_status: "PENDING_VERIFICATION",
         },
       });
 
@@ -179,15 +198,16 @@ export async function registerAdvisor(input: RegisterAdvisorInput) {
       });
 
       const profile = await tx.advisor_profiles.create({
-        data: {
-          user_id: user.user_id,
-          phone: input.phone,
-          qualifications: input.qualification,
-          experience_years: experienceYears[input.experience] ?? null,
-          specialization: input.qualification,
-          bio: `License / registration number: ${input.license}`,
-        },
-      });
+  data: {
+    user_id: user.user_id,
+    phone: input.phone,
+    nic: input.nic,
+    registration_number: input.registration_number,
+    qualifications: input.qualification,
+    experience_years: experienceYears[input.experience] ?? null,
+    specialization: input.qualification,
+  },
+});
 
       return {
         user_id: user.user_id,
@@ -196,48 +216,49 @@ export async function registerAdvisor(input: RegisterAdvisorInput) {
         role: "ADVISOR",
         advisor_profile: profile,
       };
-    });
-  } catch (error) {
-    try {
-      await deleteAuth0User(auth0UserId);
-    } catch (cleanupError) {
-      console.error("Failed to clean up Auth0 user:", cleanupError);
-    }
+    })
+  );
 
-    throw error;
-  }
+  const verificationEmailSent = await trySendVerificationEmail(auth0UserId);
+
+  return { ...result, verificationEmailSent };
 }
 
-// ========================================
-// GET AUTHENTICATED USER
-// ========================================
+export async function resendVerificationForEmail(
+  email: string
+): Promise<void> {
+  const user = await prisma.users.findFirst({
+    where: {
+      email: { equals: email, mode: "insensitive" },
+      account_status: "PENDING_VERIFICATION",
+    },
+    select: { auth0_user_id: true },
+  });
+
+  if (!user) return;
+
+  if (await isAuth0EmailVerified(user.auth0_user_id)) return;
+
+  await sendVerificationEmail(user.auth0_user_id);
+}
 
 export async function getAuthenticatedUser(auth0UserId: string) {
   const user = await prisma.users.findUnique({
-    where: {
-      auth0_user_id: auth0UserId,
-    },
+    where: { auth0_user_id: auth0UserId },
     select: {
       user_id: true,
       email: true,
       account_status: true,
-
       user_roles: {
         select: {
           roles: {
-            select: {
-              role_name: true,
-            },
+            select: { role_name: true },
           },
         },
       },
-
       taxpayer_profiles: {
-        select: {
-          full_name: true,
-        },
+        select: { full_name: true },
       },
-
       advisor_profiles: {
         select: {
           qualifications: true,
@@ -258,46 +279,54 @@ export async function getAuthenticatedUser(auth0UserId: string) {
   return {
     user_id: user.user_id,
     email: user.email,
-    roles: user.user_roles.map(
-      (userRole) => userRole.roles.role_name
-    ),
+    roles: user.user_roles.map((userRole) => userRole.roles.role_name),
     taxpayer_profile: user.taxpayer_profiles,
     advisor_profile: user.advisor_profiles,
   };
 }
 
-// ========================================
-// LOGIN USER
-// ========================================
-
 export async function loginUser(input: LoginInput) {
-  // Step 1: Authenticate credentials through Auth0
   const auth0Response = await loginWithAuth0({
     email: input.email,
     password: input.password,
   });
 
-  // Step 2: Verify the access token
-  const { payload } = await jwtVerify(
-    auth0Response.access_token,
-    JWKS,
-    {
-      issuer: `https://${auth0Domain}/`,
-      audience: auth0Audience,
-    }
-  );
+  const { payload } = await jwtVerify(auth0Response.access_token, JWKS, {
+    issuer: `https://${auth0Domain}/`,
+    audience: auth0Audience,
+  });
 
-  // Step 3: Extract the verified Auth0 user ID
   const auth0UserId = payload.sub;
 
   if (!auth0UserId) {
     throw new Error("Auth0 token does not contain a user ID");
   }
 
-  // Step 4: Find the user in our TaxMate database
+  if (!(await isAuth0EmailVerified(auth0UserId))) {
+    throw new Error("EMAIL_NOT_VERIFIED");
+  }
+
+  const localUser = await prisma.users.findUnique({
+    where: { auth0_user_id: auth0UserId },
+    select: { account_status: true },
+  });
+
+  if (!localUser) {
+    throw new Error("User account not found");
+  }
+
+  if (localUser.account_status === "PENDING_VERIFICATION") {
+    await prisma.users.updateMany({
+      where: {
+        auth0_user_id: auth0UserId,
+        account_status: "PENDING_VERIFICATION",
+      },
+      data: { account_status: "ACTIVE" },
+    });
+  }
+
   const user = await getAuthenticatedUser(auth0UserId);
 
-  // Step 5: Return authenticated user information and token
   return {
     access_token: auth0Response.access_token,
     token_type: auth0Response.token_type,

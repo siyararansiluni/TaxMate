@@ -6,17 +6,15 @@ import {
   registerAdvisor as registerAdvisorAccount,
   getAuthenticatedUser,
   loginUser,
+  resendVerificationForEmail,
 } from "../services/auth.service.js";
 
 import {
   registerSchema,
   registerAdvisorSchema,
   loginSchema,
+  resendVerificationSchema,
 } from "../validators/auth.validator.js";
-
-// ========================================
-// REGISTER TAXPAYER
-// ========================================
 
 export async function register(req: Request, res: Response) {
   try {
@@ -43,6 +41,24 @@ export async function register(req: Request, res: Response) {
     const message =
       error instanceof Error ? error.message : "Registration failed";
 
+      if (message === "An account with this email already exists") {
+  return res.status(409).json({
+    status: "error",
+    code: "EMAIL_ALREADY_EXISTS",
+    field: "email",
+    message,
+  });
+}
+
+      if (message === "An account with this NIC already exists") {
+  return res.status(409).json({
+    status: "error",
+    code: "NIC_ALREADY_EXISTS",
+    field: "nic",
+    message,
+  });
+}
+
     if (
       message.includes("already exists") ||
       message.includes("already registered")
@@ -59,10 +75,6 @@ export async function register(req: Request, res: Response) {
     });
   }
 }
-
-// ========================================
-// REGISTER ADVISOR
-// ========================================
 
 export async function registerAdvisor(req: Request, res: Response) {
   try {
@@ -89,26 +101,38 @@ export async function registerAdvisor(req: Request, res: Response) {
     const message =
       error instanceof Error ? error.message : "Registration failed";
 
-    if (
-      message.includes("already exists") ||
-      message.includes("already registered")
-    ) {
-      return res.status(409).json({
-        status: "error",
-        message,
-      });
-    }
+    if (message === "An account with this email already exists") {
+  return res.status(409).json({
+    status: "error",
+    code: "EMAIL_ALREADY_EXISTS",
+    field: "email",
+    message,
+  });
+}
 
+if (message === "An advisor with this NIC already exists") {
+  return res.status(409).json({
+    status: "error",
+    code: "NIC_ALREADY_EXISTS",
+    field: "nic",
+    message,
+  });
+}
+
+if (message === "An advisor with this registration number already exists") {
+  return res.status(409).json({
+    status: "error",
+    code: "REGISTRATION_NUMBER_ALREADY_EXISTS",
+    field: "registration_number",
+    message,
+  });
+}
     return res.status(500).json({
       status: "error",
       message: "Registration failed. Please try again.",
     });
   }
 }
-
-// ========================================
-// LOGIN
-// ========================================
 
 export async function login(req: Request, res: Response) {
   try {
@@ -132,12 +156,19 @@ export async function login(req: Request, res: Response) {
   } catch (error) {
     console.error("Login error:", error);
 
-    const message =
-      error instanceof Error ? error.message : "Login failed";
+    const message = error instanceof Error ? error.message : "Login failed";
 
     if (
-      message.includes("User account not found")
+      message === "EMAIL_NOT_VERIFIED" ||
+      /verify|verified/i.test(message)
     ) {
+      return res.status(403).json({
+        status: "error",
+        message: "Please verify your email before signing in.",
+      });
+    }
+
+    if (message.includes("User account not found")) {
       return res.status(404).json({
         status: "error",
         message: "No TaxMate account is associated with this login.",
@@ -167,10 +198,6 @@ export async function login(req: Request, res: Response) {
     });
   }
 }
-
-// ========================================
-// GET CURRENT USER
-// ========================================
 
 export async function getMe(req: Request, res: Response) {
   try {
@@ -213,6 +240,34 @@ export async function getMe(req: Request, res: Response) {
     return res.status(500).json({
       status: "error",
       message: "Failed to retrieve user details",
+    });
+  }
+}
+
+export async function resendVerification(req: Request, res: Response) {
+  const validation = resendVerificationSchema.safeParse(req.body);
+
+  if (!validation.success) {
+    return res.status(400).json({
+      status: "error",
+      message: "Please provide a valid email address.",
+    });
+  }
+
+  try {
+    await resendVerificationForEmail(validation.data.email);
+
+    return res.status(202).json({
+      status: "success",
+      message:
+        "If an unverified account exists for that email, a verification email will be sent.",
+    });
+  } catch (error) {
+    console.error("Resend verification error:", error);
+
+    return res.status(500).json({
+      status: "error",
+      message: "Unable to resend the verification email. Please try again.",
     });
   }
 }
