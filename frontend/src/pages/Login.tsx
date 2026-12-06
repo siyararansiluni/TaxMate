@@ -8,10 +8,12 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { homePaths, saveAccessToken, saveSession } from "../auth/session";
+import { resendVerificationEmail } from "../auth/verification";
 import { useAuth } from "../auth/useAuth";
 import type { Role } from "../data/mockUsers";
 
 import AccountTypeModal from "../components/AccountTypeModal";
+
 /* ------------------------------------------------------------------ */
 /* Small building blocks                                               */
 /* ------------------------------------------------------------------ */
@@ -39,7 +41,6 @@ function Icon({
   );
 }
 
-/** The blue "T" with a leaf, used as the TaxMate mark. */
 function LogoMark({ className = "h-14 w-14" }: { className?: string }) {
   const id = useId();
 
@@ -101,7 +102,6 @@ const features = [
   },
 ];
 
-/** Laptop + calculator + coins + rising chart, drawn with plain SVG. */
 function Illustration() {
   const id = useId();
 
@@ -128,7 +128,6 @@ function Illustration() {
         </linearGradient>
       </defs>
 
-      {/* faint skyline */}
       <g fill="#93c5fd" opacity="0.4">
         <rect x="52" y="70" width="8" height="220" />
         <circle cx="56" cy="64" r="9" />
@@ -137,20 +136,18 @@ function Illustration() {
         <rect x="190" y="205" width="26" height="85" />
       </g>
 
-      {/* chart bars */}
-      {bars.map((b) => (
+      {bars.map((bar) => (
         <rect
-          key={b.x}
-          x={b.x}
-          y={300 - b.h}
+          key={bar.x}
+          x={bar.x}
+          y={300 - bar.h}
           width="42"
-          height={b.h}
+          height={bar.h}
           rx="4"
           fill={`url(#${id}-bar)`}
         />
       ))}
 
-      {/* rising arrow */}
       <path
         d="M300 255 C380 245 450 170 505 70"
         fill="none"
@@ -166,7 +163,6 @@ function Illustration() {
         opacity="0.9"
       />
 
-      {/* laptop */}
       <g transform="rotate(-7 200 170)">
         <rect
           x="95"
@@ -221,18 +217,16 @@ function Illustration() {
         />
       </g>
 
-      {/* calculator */}
       <g transform="rotate(-10 345 245)">
         <rect x="300" y="175" width="100" height="135" rx="12" fill="#1d4ed8" />
-
         <rect x="312" y="187" width="76" height="28" rx="5" fill="#bfdbfe" />
 
-        {[0, 1, 2, 3].map((r) =>
-          [0, 1, 2, 3].map((c) => (
+        {[0, 1, 2, 3].map((row) =>
+          [0, 1, 2, 3].map((column) => (
             <rect
-              key={`${r}-${c}`}
-              x={314 + c * 19}
-              y={228 + r * 20}
+              key={`${row}-${column}`}
+              x={314 + column * 19}
+              y={228 + row * 20}
               width="14"
               height="13"
               rx="3"
@@ -242,18 +236,17 @@ function Illustration() {
         )}
       </g>
 
-      {/* coin stacks */}
       {[
         { x: 440, n: 5 },
         { x: 408, n: 3 },
-      ].map((s) =>
-        Array.from({ length: s.n }).map((_, i) => {
-          const y = 308 - i * 13;
+      ].map((stack) =>
+        Array.from({ length: stack.n }).map((_, index) => {
+          const y = 308 - index * 13;
 
           return (
-            <g key={`${s.x}-${i}`}>
+            <g key={`${stack.x}-${index}`}>
               <rect
-                x={s.x - 30}
+                x={stack.x - 30}
                 y={y - 12}
                 width="60"
                 height="13"
@@ -261,7 +254,7 @@ function Illustration() {
               />
 
               <ellipse
-                cx={s.x}
+                cx={stack.x}
                 cy={y}
                 rx="30"
                 ry="9"
@@ -271,7 +264,7 @@ function Illustration() {
               />
 
               <ellipse
-                cx={s.x}
+                cx={stack.x}
                 cy={y - 12}
                 rx="30"
                 ry="9"
@@ -296,23 +289,51 @@ export default function Login() {
   const navigate = useNavigate();
   const { refreshUser } = useAuth();
 
-  const [email, setEmail]   = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showResendVerification, setShowResendVerification] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState("");
+  const [resendError, setResendError] = useState("");
 
-  // Opens the account type popup when returning from registration.
   const [showAccountType, setShowAccountType] = useState(
     Boolean(
       (location.state as { openAccountType?: boolean } | null)?.openAccountType
     )
   );
 
-  // Authenticate through TaxMate's backend; Auth0 and PostgreSQL roles stay
-  // on the server side of this flow.
+  const handleResendVerification = async () => {
+    if (!email.trim()) {
+      setResendError("Enter your email address first.");
+      return;
+    }
+
+    setResending(true);
+    setResendMessage("");
+    setResendError("");
+
+    try {
+      const message = await resendVerificationEmail(email);
+      setResendMessage(message);
+    } catch (err) {
+      setResendError(
+        err instanceof Error
+          ? err.message
+          : "Unable to resend verification email."
+      );
+    } finally {
+      setResending(false);
+    }
+  };
+
   const handleFormSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError("");
+    setShowResendVerification(false);
+    setResendMessage("");
+    setResendError("");
     setIsSubmitting(true);
 
     try {
@@ -327,6 +348,7 @@ export default function Login() {
           }),
         }
       );
+
       const result = await response.json();
 
       if (!response.ok) {
@@ -339,18 +361,14 @@ export default function Login() {
         taxpayer_profile: { full_name: string } | null;
         advisor_profile: { qualifications: string | null } | null;
       };
+
       const role = authenticatedUser.roles[0];
 
       if (!role || !homePaths[role]) {
-        throw new Error(
-          "This account does not have a valid TaxMate role."
-        );
+        throw new Error("This account does not have a valid TaxMate role.");
       }
 
-      saveAccessToken(
-        result.data.access_token,
-        result.data.expires_in
-      );
+      saveAccessToken(result.data.access_token, result.data.expires_in);
 
       saveSession(
         {
@@ -367,15 +385,19 @@ export default function Login() {
       sessionStorage.removeItem(
         `taxmate_pending_role:${email.trim().toLowerCase()}`
       );
+
       await refreshUser();
       navigate(homePaths[role], { replace: true });
     } catch (err) {
       console.error("Auth0 login error:", err);
-      setError(
+
+      const message =
         err instanceof Error
           ? err.message
-          : "Unable to connect to Auth0. Please try again."
-      );
+          : "Unable to connect to Auth0. Please try again.";
+
+      setError(message);
+      setShowResendVerification(/verif|verified/i.test(message));
     } finally {
       setIsSubmitting(false);
     }
@@ -383,7 +405,6 @@ export default function Login() {
 
   return (
     <main className="relative min-h-dvh w-full overflow-x-hidden bg-linear-to-br from-white via-blue-50 to-blue-200 font-sans text-slate-800 lg:h-dvh lg:overflow-y-auto [scrollbar:none] [&::-webkit-scrollbar]:hidden">
-      {/* background shapes */}
       <div className="pointer-events-none absolute -right-40 -top-40 h-160 w-160 rounded-full bg-blue-300/40 blur-3xl" />
       <div className="pointer-events-none absolute -left-40 top-1/3 h-130 w-130 rounded-full bg-sky-200/50 blur-3xl" />
 
@@ -407,7 +428,6 @@ export default function Login() {
       </svg>
 
       <div className="relative z-10 mx-auto grid min-h-dvh max-w-375 gap-8 px-6 py-6 sm:px-10 lg:h-full lg:min-h-150 lg:grid-cols-[1.15fr_1fr] lg:grid-rows-[minmax(0,1fr)] lg:gap-[clamp(1rem,3dvh,2rem)] lg:px-14 lg:py-[clamp(0.75rem,3dvh,2rem)]">
-        {/* ================= Left: brand + message ================= */}
         <section className="flex min-h-0 flex-col">
           <div className="flex items-center gap-3">
             <LogoMark className="h-14 w-14" />
@@ -450,18 +470,18 @@ export default function Login() {
             </p>
 
             <ul className="mt-[clamp(0.75rem,2.5dvh,1.75rem)] flex flex-wrap gap-4">
-              {features.map((f) => (
+              {features.map((feature) => (
                 <li
-                  key={f.label}
+                  key={feature.label}
                   className="flex w-36 flex-col items-center gap-2 rounded-2xl border border-blue-100 bg-white/60 px-3 py-[clamp(0.5rem,1.8dvh,1rem)] text-center text-sm font-medium text-slate-700 shadow-sm backdrop-blur"
                 >
                   <span className="text-blue-600">
                     <Icon className="h-[clamp(1.5rem,3.6dvh,2rem)] w-[clamp(1.5rem,3.6dvh,2rem)]">
-                      {f.icon}
+                      {feature.icon}
                     </Icon>
                   </span>
 
-                  {f.label}
+                  {feature.label}
                 </li>
               ))}
             </ul>
@@ -474,7 +494,6 @@ export default function Login() {
           </div>
         </section>
 
-        {/* ================= Right: login card ================= */}
         <section className="flex min-h-0 flex-col">
           <div className="hidden items-center justify-end gap-3 text-sm font-medium text-blue-800 md:flex">
             <span className="text-blue-600">
@@ -505,7 +524,6 @@ export default function Login() {
                 onSubmit={handleFormSubmit}
                 className="mt-[clamp(0.75rem,2.6dvh,1.75rem)] space-y-[clamp(0.6rem,1.8dvh,1rem)]"
               >
-                {/* Email address */}
                 <div>
                   <label htmlFor="email" className="sr-only">
                     Email Address
@@ -524,15 +542,14 @@ export default function Login() {
                       type="email"
                       placeholder="Email Address"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(event) => setEmail(event.target.value)}
                       required
                       autoComplete="email"
-                      className="min-w-0 flex-1 bg-transparent py-[clamp(0.55rem,1.7dvh,0.875rem)] text-base text-slate-800 placeholder-slate-500 outline-none"
+                      className="min-w-0 flex-1 bg-transparent py-[clamp(0.55rem,1.7dvh,0.875rem)] text-base text-slate-800 placeholder:text-slate-500 outline-none"
                     />
                   </div>
                 </div>
 
-                {/* Password */}
                 <div>
                   <label htmlFor="password" className="sr-only">
                     Password
@@ -551,20 +568,47 @@ export default function Login() {
                       type="password"
                       placeholder="Password"
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={(event) => setPassword(event.target.value)}
                       required
                       autoComplete="current-password"
-                      className="min-w-0 flex-1 bg-transparent py-[clamp(0.55rem,1.7dvh,0.875rem)] text-base text-slate-800 placeholder-slate-500 outline-none"
+                      className="min-w-0 flex-1 bg-transparent py-[clamp(0.55rem,1.7dvh,0.875rem)] text-base text-slate-800 placeholder:text-slate-500 outline-none"
                     />
                   </div>
                 </div>
 
                 {error && (
-  <p role="alert" className="text-center text-sm text-red-600">
-    {error}
-  </p>
-)}
-                {/* Login button */}
+                  <p role="alert" className="text-center text-sm text-red-600">
+                    {error}
+                  </p>
+                )}
+
+                {showResendVerification && (
+                  <div className="space-y-2 text-center text-sm">
+                    <button
+                      type="button"
+                      onClick={handleResendVerification}
+                      disabled={resending}
+                      className="font-semibold text-blue-700 underline disabled:opacity-60"
+                    >
+                      {resending
+                        ? "Sending…"
+                        : "Resend verification email"}
+                    </button>
+
+                    {resendMessage && (
+                      <p role="status" className="text-slate-700">
+                        {resendMessage}
+                      </p>
+                    )}
+
+                    {resendError && (
+                      <p role="alert" className="text-red-600">
+                        {resendError}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={isSubmitting}
@@ -579,10 +623,8 @@ export default function Login() {
                 </button>
               </form>
 
-              {/* Create account */}
               <p className="mt-[clamp(0.75rem,2.4dvh,1.5rem)] text-center text-base text-slate-800">
                 Don&apos;t have an account?{" "}
-
                 <button
                   type="button"
                   onClick={() => setShowAccountType(true)}
@@ -600,7 +642,6 @@ export default function Login() {
         </section>
       </div>
 
-      {/* Choose your account type popup */}
       <AccountTypeModal
         open={showAccountType}
         onClose={() => setShowAccountType(false)}

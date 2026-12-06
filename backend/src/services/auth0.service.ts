@@ -83,6 +83,49 @@ export async function createAuth0User(
   return data.user_id as string;
 }
 
+export async function sendVerificationEmail(userId: string): Promise<void> {
+  const token = await getManagementToken();
+
+  const response = await fetch(
+    `https://${auth0Domain}/api/v2/jobs/verification-email`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ user_id: userId }),
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.message || "Failed to send verification email");
+  }
+}
+
+export async function isAuth0EmailVerified(
+  userId: string
+): Promise<boolean> {
+  const token = await getManagementToken();
+
+  const response = await fetch(
+    `https://${auth0Domain}/api/v2/users/${encodeURIComponent(userId)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.message || "Failed to check email verification");
+  }
+
+  return data.email_verified === true;
+}
+
 // ========================================
 // DELETE AUTH0 USER
 // ========================================

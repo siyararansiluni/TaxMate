@@ -55,11 +55,17 @@ export const registerAdvisorSchema = z.object({
     .trim()
     .min(1, "Qualification is required")
     .max(150),
-  license: z
+      nic: z
     .string()
     .trim()
-    .min(1, "License number is required")
-    .max(150),
+    .min(1, "NIC is required")
+    .max(20, "NIC is too long"),
+
+  registration_number: z
+    .string()
+    .trim()
+    .min(1, "Registration number is required")
+    .max(150, "Registration number is too long"),
   experience: z
     .string()
     .trim()
@@ -85,3 +91,11 @@ export const loginSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const resendVerificationSchema = z.object({
+  email: z.string().trim().email().max(255),
+});
+
+export type ResendVerificationInput = z.infer<
+  typeof resendVerificationSchema
+>;

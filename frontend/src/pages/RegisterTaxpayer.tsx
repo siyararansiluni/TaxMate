@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, type FormEvent } from 'react'
+import { resendVerificationEmail } from '../auth/verification'
 
 import RegisterLayout from '../components/RegisterLayout'
 import { Field, PasswordField } from '../components/FormFields'
+
 type Form = {
   name: string
   email: string
@@ -11,56 +12,91 @@ type Form = {
   confirm: string
 }
 
-const empty: Form = { name: '', email: '', nic: '', password: '', confirm: '' }
+const empty: Form = {
+  name: '',
+  email: '',
+  nic: '',
+  password: '',
+  confirm: '',
+}
 
 function validate(f: Form) {
   const e: Partial<Record<keyof Form, string>> = {}
+
   if (!f.name.trim()) e.name = 'Please enter your full name.'
-  if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = 'Enter a valid email address.'
+  if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) {
+    e.email = 'Enter a valid email address.'
+  }
+
   // Old NIC: 9 digits + V/X. New NIC: 12 digits.
-  if (!/^(\d{9}[vVxX]|\d{12})$/.test(f.nic.trim()))
+  if (!/^(\d{9}[vVxX]|\d{12})$/.test(f.nic.trim())) {
     e.nic = 'Enter a valid NIC (e.g. 123456789V or 200012345678).'
-  if (f.password.length < 8) e.password = 'Password must be at least 8 characters.'
-  if (f.confirm !== f.password) e.confirm = 'Passwords do not match.'
+  }
+
+  if (f.password.length < 8) {
+    e.password = 'Password must be at least 8 characters.'
+  }
+  if (f.confirm !== f.password) {
+    e.confirm = 'Passwords do not match.'
+  }
+
   return e
 }
 
 export default function RegisterTaxpayer() {
-  const navigate = useNavigate()
   const [form, setForm] = useState<Form>(empty)
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({})
   const [success, setSuccess] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState("")
-
-  // After success, show the message briefly, then go to login
-  useEffect(() => {
-    if (!success) return
-    const t = setTimeout(
-      () => navigate('/login', { replace: true, state: { taxmateRole: 'TAXPAYER' } }),
-      1800
-    )
-    return () => clearTimeout(t)
-  }, [success, navigate])
+  const [submitError, setSubmitError] = useState('')
+  const [registeredEmail, setRegisteredEmail] = useState('')
+  const [verificationEmailSent, setVerificationEmailSent] = useState(false)
+  const [resending, setResending] = useState(false)
+  const [resendMessage, setResendMessage] = useState('')
+  const [resendError, setResendError] = useState('')
 
   const set =
-    (key: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) =>
-      setForm((f) => ({ ...f, [key]: e.target.value }))
+  (key: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+    setErrors((current) => ({ ...current, [key]: undefined }));
+  };
+
+  const handleResendVerification = async () => {
+    setResending(true)
+    setResendMessage('')
+    setResendError('')
+
+    try {
+      const message = await resendVerificationEmail(registeredEmail)
+      setResendMessage(message)
+    } catch (error) {
+      setResendError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to resend verification email.'
+      )
+    } finally {
+      setResending(false)
+    }
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+
     const found = validate(form)
     setErrors(found)
-    setSubmitError("")
+    setSubmitError('')
+
     if (Object.keys(found).length > 0) return
+
     setIsSubmitting(true)
 
     try {
       const response = await fetch(
         `${import.meta.env.VITE_API_BASE_URL}/api/auth/register`,
         {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             full_name: form.name.trim(),
             email: form.email.trim(),
@@ -70,16 +106,31 @@ export default function RegisterTaxpayer() {
           }),
         }
       )
+
       const result = await response.json()
 
-      if (!response.ok) {
-        throw new Error(result.message || "Unable to create account.")
-      }
+    if (!response.ok) {
+  const message = result.message || "Unable to create account.";
 
+  if (result.code === "EMAIL_ALREADY_EXISTS") {
+    setErrors((current) => ({ ...current, email: message }));
+    return;
+  }
+
+  if (result.code === "NIC_ALREADY_EXISTS") {
+    setErrors((current) => ({ ...current, nic: message }));
+    return;
+  }
+
+  throw new Error(message);
+}
+
+      setRegisteredEmail(form.email.trim())
+      setVerificationEmailSent(result.data?.verificationEmailSent === true)
       setSuccess(true)
     } catch (error) {
       setSubmitError(
-        error instanceof Error ? error.message : "Unable to create account."
+        error instanceof Error ? error.message : 'Unable to create account.'
       )
     } finally {
       setIsSubmitting(false)
@@ -100,26 +151,88 @@ export default function RegisterTaxpayer() {
       formTitle="Taxpayer registration"
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-3">
-        <Field id="name" label="Name" placeholder="Your full name"
-          value={form.name} onChange={set('name')} error={errors.name} autoComplete="name" />
-        <Field id="email" label="Email address" type="email" placeholder="name@example.com"
-          value={form.email} onChange={set('email')} error={errors.email} autoComplete="email" />
-        <Field id="nic" label="NIC" placeholder="National Identity Card Number"
-          value={form.nic} onChange={set('nic')} error={errors.nic} />
-        <PasswordField id="password" label="Password" placeholder="Create a password"
-          value={form.password} onChange={set('password')} error={errors.password}
-          autoComplete="new-password" />
-        <PasswordField id="confirm" label="Confirm password" placeholder="Re-enter your password"
-          value={form.confirm} onChange={set('confirm')} error={errors.confirm}
-          autoComplete="new-password" />
+        <Field
+          id="name"
+          label="Name"
+          placeholder="Your full name"
+          value={form.name}
+          onChange={set('name')}
+          error={errors.name}
+          autoComplete="name"
+        />
+
+        <Field
+          id="email"
+          label="Email address"
+          type="email"
+          placeholder="name@example.com"
+          value={form.email}
+          onChange={set('email')}
+          error={errors.email}
+          autoComplete="email"
+        />
+
+        <Field
+          id="nic"
+          label="NIC"
+          placeholder="National Identity Card Number"
+          value={form.nic}
+          onChange={set('nic')}
+          error={errors.nic}
+        />
+
+        <PasswordField
+          id="password"
+          label="Password"
+          placeholder="Create a password"
+          value={form.password}
+          onChange={set('password')}
+          error={errors.password}
+          autoComplete="new-password"
+        />
+
+        <PasswordField
+          id="confirm"
+          label="Confirm password"
+          placeholder="Re-enter your password"
+          value={form.confirm}
+          onChange={set('confirm')}
+          error={errors.confirm}
+          autoComplete="new-password"
+        />
 
         {success && (
-          <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-center text-sm font-medium text-green-700">
-            ✓ Account created successfully! Taking you to login…
-          </p>
+          <section className="space-y-3 rounded-lg bg-green-50 px-4 py-3 text-center text-sm text-green-700">
+            <p className="font-medium">
+              Check your inbox to verify your email.
+            </p>
+
+            {!verificationEmailSent && (
+              <p>
+                We couldn&apos;t send the verification email. You can try again
+                below.
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={handleResendVerification}
+              disabled={resending}
+              className="font-semibold underline disabled:opacity-60"
+            >
+              {resending ? 'Sending…' : 'Resend verification email'}
+            </button>
+
+            {resendMessage && <p role="status">{resendMessage}</p>}
+            {resendError && <p role="alert">{resendError}</p>}
+          </section>
         )}
+
         {submitError && (
-          <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-center text-sm font-medium text-red-700">
+          <p
+            role="alert"
+            className="rounded-lg bg-red-50 px-4 py-3 text-center text-sm font-medium text-red-700"
+          >
             {submitError}
           </p>
         )}
@@ -131,6 +244,7 @@ export default function RegisterTaxpayer() {
         >
           Create account
         </button>
+
         <p className="text-xs text-slate-500">
           By registering, you agree to the terms and privacy policy.
         </p>
