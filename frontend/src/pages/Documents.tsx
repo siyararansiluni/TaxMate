@@ -1,6 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
-
+import { getAccessToken } from "../auth/session";
 type Category =
   | "Income proof"
   | "Deduction proof"
@@ -28,32 +28,7 @@ const categories: Category[] = [
   "Other",
 ];
 
-const initialDocuments: DocumentItem[] = [
-  {
-    id: "1",
-    name: "Salary_Certificate_2025.pdf",
-    category: "Income proof",
-    year: "2025 / 2026",
-    uploaded: "18 Oct 2026",
-    size: 245000,
-  },
-  {
-    id: "2",
-    name: "Medical_Expenses.pdf",
-    category: "Deduction proof",
-    year: "2025 / 2026",
-    uploaded: "15 Oct 2026",
-    size: 320000,
-  },
-  {
-    id: "3",
-    name: "Bank_Statement.pdf",
-    category: "Financial record",
-    year: "2025 / 2026",
-    uploaded: "12 Oct 2026",
-    size: 540000,
-  },
-];
+
 
 const MAX_SIZE = 5 * 1024 * 1024;
 
@@ -61,7 +36,7 @@ const formatSize = (bytes: number) =>
   `${(bytes / 1024).toFixed(1)} KB`;
 
 function Documents() {
-  const [documents, setDocuments] = useState(initialDocuments);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);  
   const [yearFilter, setYearFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -69,6 +44,7 @@ function Documents() {
   const [showUpload, setShowUpload] = useState(false);
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const [file, setFile] = useState<File | null>(null);
   const [category, setCategory] = useState("");
@@ -94,20 +70,77 @@ function Documents() {
 
   const hasFilters = Boolean(yearFilter || categoryFilter || search);
 
-  useEffect(() => {
-    if (!showUpload && !deleteId) return;
+  // Fetch documents from backend
+useEffect(() => {
+  const fetchDocuments = async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setShowUpload(false);
-        setDeleteId(null);
+      const token = getAccessToken();
+
+      if (!token) {
+        throw new Error("Authentication token not found");
       }
-    };
 
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [showUpload, deleteId]);
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/documents`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
 
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || "Failed to load documents");
+      }
+
+      const formattedDocuments: DocumentItem[] = result.data.map(
+        (doc: {
+          document_id: string;
+          file_name: string;
+          file_type: string;
+          file_size: number;
+          uploaded_at: string;
+        }) => ({
+          id: doc.document_id,
+          name: doc.file_name,
+          category: "Other",
+          year: "",
+          uploaded: new Date(doc.uploaded_at).toLocaleDateString("en-GB"),
+          size: Number(doc.file_size),
+        })
+      );
+
+      setDocuments(formattedDocuments);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load documents"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  fetchDocuments();
+}, []);
+
+// Handle Escape key
+useEffect(() => {
+  const handleEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      setShowUpload(false);
+      setDeleteId(null);
+    }
+  };
+
+  window.addEventListener("keydown", handleEscape);
+
+  return () => window.removeEventListener("keydown", handleEscape);
+}, []);
   const resetForm = () => {
     setFile(null);
     setCategory("");
@@ -428,8 +461,12 @@ function Documents() {
             </tbody>
           </table>
         </div>
-
-        {filteredDocuments.length === 0 && (
+        {loading && (
+          <div className="px-5 py-10 text-center text-slate-500">
+            Loading documents...
+          </div>
+        )}
+        {!loading && filteredDocuments.length === 0 && (
           <div className="px-5 py-16 text-center">
             <p className="text-lg font-medium text-slate-600">
               No documents found

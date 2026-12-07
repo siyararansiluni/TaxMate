@@ -5,6 +5,8 @@ import authRoutes from "./routes/auth.routes.js";
 
 import adminRoutes from "./routes/admin.routes.js";
 
+import documentRoutes from "./routes/document.routes.js";
+
 const app = express();
 
 // Global middleware
@@ -35,5 +37,6 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/api/admin", adminRoutes);
+app.use("/api/documents", documentRoutes);
 
 export default app;
