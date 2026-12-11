@@ -69,7 +69,11 @@ model documents {
   file_type         String             @db.VarChar(100)
   file_size         BigInt
   uploaded_at       DateTime           @default(now()) @db.Timestamptz(6)
+  document_category String?            @db.VarChar(50)
+  tax_period_id     String?            @db.Uuid
+
   taxpayer_profiles taxpayer_profiles  @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  tax_periods       tax_periods?        @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
   return_documents  return_documents[]
 }
 
@@ -209,7 +213,8 @@ model tax_periods {
   start_date           DateTime               @db.Date
   end_date             DateTime               @db.Date
   status               String                 @default("ACTIVE") @db.VarChar(20)
-  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  created_at           DateTime                @default(now()) @db.Timestamptz(6)
+  documents            documents[]         
   deduction_records    deduction_records[]
   expense_records      expense_records[]
   income_records       income_records[]
