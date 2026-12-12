@@ -1,5 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
+import { getAccessToken } from "../auth/session";
 
 type Category =
   | "Income proof"
@@ -18,7 +19,24 @@ type DocumentItem = {
   file?: File;
 };
 
-const years = ["2025 / 2026", "2024 / 2025", "2023 / 2024"];
+type ApiDocument = {
+  document_id: string;
+  file_name: string;
+  file_type: string;
+  file_size: string;
+  uploaded_at: string;
+  document_category: string | null;
+  tax_period_id: string | null;
+  tax_year: string | null;
+};
+
+type ApiResponse = {
+  status: string;
+  message: string;
+  data: ApiDocument[];
+};
+
+const years = ["2025/2026", "2024/2025", "2023/2024"];
 
 const categories: Category[] = [
   "Income proof",
@@ -28,40 +46,15 @@ const categories: Category[] = [
   "Other",
 ];
 
-const initialDocuments: DocumentItem[] = [
-  {
-    id: "1",
-    name: "Salary_Certificate_2025.pdf",
-    category: "Income proof",
-    year: "2025 / 2026",
-    uploaded: "18 Oct 2026",
-    size: 245000,
-  },
-  {
-    id: "2",
-    name: "Medical_Expenses.pdf",
-    category: "Deduction proof",
-    year: "2025 / 2026",
-    uploaded: "15 Oct 2026",
-    size: 320000,
-  },
-  {
-    id: "3",
-    name: "Bank_Statement.pdf",
-    category: "Financial record",
-    year: "2025 / 2026",
-    uploaded: "12 Oct 2026",
-    size: 540000,
-  },
-];
-
 const MAX_SIZE = 5 * 1024 * 1024;
 
 const formatSize = (bytes: number) =>
   `${(bytes / 1024).toFixed(1)} KB`;
 
 function Documents() {
-  const [documents, setDocuments] = useState(initialDocuments);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
   const [yearFilter, setYearFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -81,16 +74,79 @@ function Documents() {
   const inputClass =
     "w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 outline-none focus:border-blue-500";
 
-  const filteredDocuments = documents.filter((doc) => {
-    const matchesYear = !yearFilter || doc.year === yearFilter;
-    const matchesCategory =
-      !categoryFilter || doc.category === categoryFilter;
-    const matchesSearch = doc.name
-      .toLowerCase()
-      .includes(search.toLowerCase());
+  // Retrieve documents from the backend API
+useEffect(() => {
+  const fetchDocuments = async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-    return matchesYear && matchesCategory && matchesSearch;
-  });
+      const token = getAccessToken();
+
+      if (!token) {
+        throw new Error("Please log in again.");
+      }
+
+      const params = new URLSearchParams();
+
+      if (yearFilter) {
+        params.append("taxYear", yearFilter);
+      }
+
+      if (categoryFilter) {
+        params.append("category", categoryFilter);
+      }
+
+      if (search.trim()) {
+        params.append("search", search.trim());
+      }
+
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/documents?${params.toString()}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to retrieve documents.");
+      }
+
+      const result: ApiResponse = await response.json();
+
+      setDocuments(
+        result.data.map((item) => ({
+          id: item.document_id,
+          name: item.file_name,
+          category: categories.includes(
+            item.document_category as Category
+          )
+            ? (item.document_category as Category)
+            : "Other",
+          year: item.tax_year || "",
+          uploaded: new Date(item.uploaded_at).toLocaleDateString(
+            "en-GB"
+          ),
+          size: Number(item.file_size),
+        }))
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  fetchDocuments();
+}, [yearFilter, categoryFilter, search]);
+
+  const filteredDocuments = documents;
 
   const hasFilters = Boolean(yearFilter || categoryFilter || search);
 
@@ -105,6 +161,7 @@ function Documents() {
     };
 
     window.addEventListener("keydown", handleEscape);
+
     return () => window.removeEventListener("keydown", handleEscape);
   }, [showUpload, deleteId]);
 
@@ -114,7 +171,10 @@ function Documents() {
     setYear("");
     setDocumentName("");
     setError("");
-    if (fileInput.current) fileInput.current.value = "";
+
+    if (fileInput.current) {
+      fileInput.current.value = "";
+    }
   };
 
   const closeForm = () => {
@@ -126,6 +186,7 @@ function Documents() {
     if (!selected) return;
 
     const extension = selected.name.split(".").pop()?.toLowerCase();
+
     const validExtension = ["pdf", "jpg", "jpeg", "png"].includes(
       extension || ""
     );
@@ -147,7 +208,10 @@ function Documents() {
     setError("");
   };
 
-  const uploadDocument = (event: React.FormEvent<HTMLFormElement>) => {
+  // Demo upload functionality - backend upload is not connected yet
+  const uploadDocument = (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     setError("");
 
@@ -176,6 +240,7 @@ function Documents() {
     };
 
     setDocuments((previous) => [newDocument, ...previous]);
+
     setYearFilter("");
     setCategoryFilter("");
     setSearch("");
@@ -184,10 +249,14 @@ function Documents() {
     setSuccess("Document uploaded successfully!");
   };
 
-  const openDocument = (doc: DocumentItem, download = false) => {
+  // Demo view/download functionality
+  const openDocument = (
+    doc: DocumentItem,
+    download = false
+  ) => {
     if (!doc.file) {
       setError(
-        "This is a demo document. Upload a real file to view or download it."
+        "This document is not available for viewing or downloading yet."
       );
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
@@ -195,6 +264,7 @@ function Documents() {
 
     const url = URL.createObjectURL(doc.file);
     const link = document.createElement("a");
+
     link.href = url;
 
     if (download) {
@@ -208,18 +278,25 @@ function Documents() {
     link.click();
     link.remove();
 
-    // Allow the browser time to open or download the file.
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
 
+  // Demo delete functionality - backend delete is not connected yet
   const confirmDelete = () => {
     if (!deleteId) return;
 
     setDocuments((previous) =>
       previous.filter((doc) => doc.id !== deleteId)
     );
+
     setDeleteId(null);
     setSuccess("Document deleted successfully.");
+  };
+
+  const clearFilters = () => {
+    setYearFilter("");
+    setCategoryFilter("");
+    setSearch("");
   };
 
   return (
@@ -263,6 +340,7 @@ function Documents() {
         </div>
       )}
 
+      {/* ERROR MESSAGE */}
       {error && !showUpload && (
         <div
           role="alert"
@@ -290,12 +368,14 @@ function Documents() {
             <label className="mb-2 block text-sm font-medium">
               Tax Year
             </label>
+
             <select
               value={yearFilter}
               onChange={(e) => setYearFilter(e.target.value)}
               className={inputClass}
             >
               <option value="">All Tax Years</option>
+
               {years.map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -308,12 +388,14 @@ function Documents() {
             <label className="mb-2 block text-sm font-medium">
               Document Category
             </label>
+
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               className={inputClass}
             >
               <option value="">All Categories</option>
+
               {categories.map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -326,6 +408,7 @@ function Documents() {
             <label className="mb-2 block text-sm font-medium">
               Search Documents
             </label>
+
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -343,11 +426,7 @@ function Documents() {
 
             <button
               type="button"
-              onClick={() => {
-                setYearFilter("");
-                setCategoryFilter("");
-                setSearch("");
-              }}
+              onClick={clearFilters}
               className="text-sm font-semibold text-blue-600 underline"
             >
               Clear Filters
@@ -360,6 +439,7 @@ function Documents() {
       <div className="overflow-hidden rounded-xl border border-[#B7C9FF] bg-white">
         <div className="flex flex-wrap items-center justify-between gap-2 p-5">
           <h2 className="text-lg font-semibold">Your Documents</h2>
+
           <span className="text-sm text-slate-500">
             {filteredDocuments.length} document(s)
           </span>
@@ -378,73 +458,88 @@ function Documents() {
             </thead>
 
             <tbody>
-              {filteredDocuments.map((doc) => (
-                <tr
-                  key={doc.id}
-                  className="border-t border-slate-100"
-                >
-                  <td className="px-5 py-4">
-                    <div className="font-medium">{doc.name}</div>
-                    <div className="mt-1 text-xs text-slate-400">
-                      {formatSize(doc.size)}
-                    </div>
-                  </td>
-                  <td className="px-5 py-4 text-slate-600">
-                    {doc.category}
-                  </td>
-                  <td className="px-5 py-4 text-slate-600">
-                    {doc.year}
-                  </td>
-                  <td className="px-5 py-4 text-slate-600">
-                    {doc.uploaded}
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex gap-3">
-                      <button
-                        type="button"
-                        onClick={() => openDocument(doc)}
-                        className="font-medium text-blue-600 hover:underline"
-                      >
-                        View
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openDocument(doc, true)}
-                        className="font-medium text-blue-600 hover:underline"
-                      >
-                        Download
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteId(doc.id)}
-                        className="font-medium text-red-600 hover:underline"
-                      >
-                        Delete
-                      </button>
-                    </div>
+              {loading ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-5 py-10 text-center text-slate-500"
+                  >
+                    Loading documents...
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredDocuments.map((doc) => (
+                  <tr
+                    key={doc.id}
+                    className="border-t border-slate-100"
+                  >
+                    <td className="px-5 py-4">
+                      <div className="font-medium">{doc.name}</div>
+                      <div className="mt-1 text-xs text-slate-400">
+                        {formatSize(doc.size)}
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-4 text-slate-600">
+                      {doc.category}
+                    </td>
+
+                    <td className="px-5 py-4 text-slate-600">
+                      {doc.year || "—"}
+                    </td>
+
+                    <td className="px-5 py-4 text-slate-600">
+                      {doc.uploaded}
+                    </td>
+
+                    <td className="px-5 py-4">
+                      <div className="flex gap-3">
+                        <button
+                          type="button"
+                          onClick={() => openDocument(doc)}
+                          className="font-medium text-blue-600 hover:underline"
+                        >
+                          View
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openDocument(doc, true)}
+                          className="font-medium text-blue-600 hover:underline"
+                        >
+                          Download
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setDeleteId(doc.id)}
+                          className="font-medium text-red-600 hover:underline"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
 
-        {filteredDocuments.length === 0 && (
+        {!loading && filteredDocuments.length === 0 && (
           <div className="px-5 py-16 text-center">
             <p className="text-lg font-medium text-slate-600">
               No documents found
             </p>
+
             <p className="mt-2 text-sm text-slate-400">
               Try changing your filters or upload a new document.
             </p>
+
             {hasFilters && (
               <button
                 type="button"
-                onClick={() => {
-                  setYearFilter("");
-                  setCategoryFilter("");
-                  setSearch("");
-                }}
+                onClick={clearFilters}
                 className="mt-4 font-medium text-blue-600"
               >
                 Clear Filters
@@ -510,6 +605,7 @@ function Documents() {
                 <label className="mb-2 block text-sm font-medium">
                   Document Name *
                 </label>
+
                 <input
                   value={documentName}
                   onChange={(e) => setDocumentName(e.target.value)}
@@ -522,12 +618,14 @@ function Documents() {
                 <label className="mb-2 block text-sm font-medium">
                   Document Category *
                 </label>
+
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className={inputClass}
                 >
                   <option value="">Select Category</option>
+
                   {categories.map((item) => (
                     <option key={item} value={item}>
                       {item}
@@ -540,12 +638,14 @@ function Documents() {
                 <label className="mb-2 block text-sm font-medium">
                   Tax Year *
                 </label>
+
                 <select
                   value={year}
                   onChange={(e) => setYear(e.target.value)}
                   className={inputClass}
                 >
                   <option value="">Select Tax Year</option>
+
                   {years.map((item) => (
                     <option key={item} value={item}>
                       {item}
