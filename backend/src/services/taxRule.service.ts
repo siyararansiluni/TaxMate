@@ -178,6 +178,102 @@ export async function updateTaxRule(
 // TAX RULE VERSION
 // --------------------------------------------------
 
+
+
+type CreateTaxRuleVersionInput = {
+  tax_period_id: string;
+};
+
+// Retrieve all tax rule versions
+export async function listTaxRuleVersions() {
+  return prisma.tax_rule_versions.findMany({
+    include: {
+      tax_periods: true,
+      tax_rules: {
+        include: {
+          tax_brackets: {
+            orderBy: {
+              lower_limit: "asc",
+            },
+          },
+          tax_reliefs: true,
+        },
+      },
+    },
+    orderBy: [
+      {
+        tax_period_id: "asc",
+      },
+      {
+        version_number: "desc",
+      },
+    ],
+  });
+}
+
+// Retrieve tax rule version by ID
+export async function findTaxRuleVersionById(versionId: string) {
+  return prisma.tax_rule_versions.findUnique({
+    where: {
+      version_id: versionId,
+    },
+    include: {
+      tax_periods: true,
+      tax_rules: {
+        include: {
+          tax_brackets: {
+            orderBy: {
+              lower_limit: "asc",
+            },
+          },
+          tax_reliefs: true,
+        },
+      },
+    },
+  });
+}
+
+// Create a new DRAFT version
+export async function createTaxRuleVersion(
+  data: CreateTaxRuleVersionInput
+) {
+  return prisma.$transaction(async (tx) => {
+    const period = await tx.tax_periods.findUnique({
+      where: {
+        tax_period_id: data.tax_period_id,
+      },
+    });
+
+    if (!period) {
+      throw new Error("Tax period not found");
+    }
+
+    const latestVersion = await tx.tax_rule_versions.findFirst({
+      where: {
+        tax_period_id: data.tax_period_id,
+      },
+      orderBy: {
+        version_number: "desc",
+      },
+    });
+
+    const nextVersionNumber =
+      (latestVersion?.version_number ?? 0) + 1;
+
+    return tx.tax_rule_versions.create({
+      data: {
+        tax_period_id: data.tax_period_id,
+        version_number: nextVersionNumber,
+        status: "DRAFT",
+      },
+      include: {
+        tax_periods: true,
+        tax_rules: true,
+      },
+    });
+  });
+}
+
 // Publish a tax rule version
 export async function activateTaxRuleVersion(versionId: string) {
   return prisma.$transaction(async (tx) => {

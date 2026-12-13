@@ -13,9 +13,16 @@ import {
   createTaxBracket,
   updateTaxBracket,
   deleteTaxBracket,
+  listTaxRuleVersions,
+  findTaxRuleVersionById,
+  createTaxRuleVersion,
 } from "../services/taxRule.service.js";
 
 const uuidSchema = z.string().uuid();
+
+const createTaxRuleVersionSchema = z.object({
+  tax_period_id: uuidSchema,
+});
 
 // CREATE TAX RULE VALIDATION
 const createTaxRuleSchema = z.object({
@@ -138,6 +145,88 @@ export async function getTaxRules(
     });
   } catch (error) {
     sendError(res, error, "Failed to retrieve tax rules");
+  }
+}
+
+// GET ALL TAX RULE VERSIONS
+export async function getTaxRuleVersions(
+  _req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const versions = await listTaxRuleVersions();
+
+    res.status(200).json({
+      status: "success",
+      message: "Tax rule versions retrieved successfully",
+      data: versions,
+    });
+  } catch (error) {
+    sendError(res, error, "Failed to retrieve tax rule versions");
+  }
+}
+
+// GET TAX RULE VERSION BY ID
+export async function getTaxRuleVersionById(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const validation = uuidSchema.safeParse(req.params.versionId);
+
+  if (!validation.success) {
+    res.status(400).json({
+      status: "error",
+      message: "A valid tax rule version ID is required",
+    });
+    return;
+  }
+
+  try {
+    const version = await findTaxRuleVersionById(validation.data);
+
+    if (!version) {
+      res.status(404).json({
+        status: "error",
+        message: "Tax rule version not found",
+      });
+      return;
+    }
+
+    res.status(200).json({
+      status: "success",
+      message: "Tax rule version retrieved successfully",
+      data: version,
+    });
+  } catch (error) {
+    sendError(res, error, "Failed to retrieve tax rule version");
+  }
+}
+// CREATE DRAFT TAX RULE VERSION
+export async function createTaxRuleVersionController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const validation = createTaxRuleVersionSchema.safeParse(req.body);
+
+  if (!validation.success) {
+    res.status(400).json({
+      status: "error",
+      message: "Invalid tax rule version data",
+      errors: validation.error.issues,
+    });
+    return;
+  }
+
+  try {
+    const version = await createTaxRuleVersion(validation.data);
+
+    res.status(201).json({
+      status: "success",
+      message: "Draft tax rule version created successfully",
+      data: version,
+    });
+  } catch (error) {
+    sendError(res, error, "Failed to create tax rule version");
   }
 }
 
