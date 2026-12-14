@@ -62,18 +62,19 @@ model deduction_types {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model documents {
-  document_id       String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  taxpayer_id       String             @db.Uuid
-  file_name         String             @db.VarChar(255)
-  storage_key       String             @unique
-  file_type         String             @db.VarChar(100)
+  document_id       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  taxpayer_id       String   @db.Uuid
+  file_name         String   @db.VarChar(255)
+  storage_key       String   @unique
+  file_type         String   @db.VarChar(100)
   file_size         BigInt
-  uploaded_at       DateTime           @default(now()) @db.Timestamptz(6)
-  document_category String?            @db.VarChar(50)
-  tax_period_id     String?            @db.Uuid
+  uploaded_at       DateTime @default(now()) @db.Timestamptz(6)
+  document_category String?  @db.VarChar(50)
+  tax_period_id     String?  @db.Uuid
+  large_object_oid  Int?     @unique(map: "documents_large_object_oid_key") @db.Oid
 
   taxpayer_profiles taxpayer_profiles  @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
-  tax_periods       tax_periods?        @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
+  tax_periods       tax_periods?       @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
   return_documents  return_documents[]
 }
 
@@ -125,6 +126,7 @@ model income_records {
   taxpayer_employments taxpayer_employments? @relation(fields: [employment_id, taxpayer_id], references: [employment_id, taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
   tax_periods          tax_periods           @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
   taxpayer_profiles    taxpayer_profiles     @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  details              Json?                 @db.JsonB
 }
 
 model permissions {
@@ -213,8 +215,8 @@ model tax_periods {
   start_date           DateTime               @db.Date
   end_date             DateTime               @db.Date
   status               String                 @default("ACTIVE") @db.VarChar(20)
-  created_at           DateTime                @default(now()) @db.Timestamptz(6)
-  documents            documents[]         
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  documents            documents[]
   deduction_records    deduction_records[]
   expense_records      expense_records[]
   income_records       income_records[]
@@ -361,14 +363,28 @@ model user_roles {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
 model users {
-  user_id              String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  auth0_user_id        String                 @unique @db.VarChar(255)
-  email                String                 @db.VarChar(255)
-  account_status       String                 @default("ACTIVE") @db.VarChar(20)
-  created_at           DateTime               @default(now()) @db.Timestamptz(6)
-  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
-  advisor_applications advisor_applications[]
-  advisor_profiles     advisor_profiles?
-  taxpayer_profiles    taxpayer_profiles?
-  user_roles           user_roles[]
+  user_id               String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  auth0_user_id         String                  @unique @db.VarChar(255)
+  email                 String                  @db.VarChar(255)
+  account_status        String                  @default("ACTIVE") @db.VarChar(20)
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  advisor_applications  advisor_applications[]
+  advisor_profiles      advisor_profiles?
+  taxpayer_profiles     taxpayer_profiles?
+  user_roles            user_roles[]
+  password_reset_tokens password_reset_tokens[]
+}
+
+model password_reset_tokens {
+  token_id   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique @db.VarChar(64)
+  expires_at DateTime  @db.Timestamptz(6)
+  used_at    DateTime? @db.Timestamptz(6)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+
+  users users @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
+
+  @@index([user_id])
 }
