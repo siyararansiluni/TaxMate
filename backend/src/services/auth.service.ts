@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from "node:crypto";
+
 import { prisma } from "../config/database.js";
 
 import {
@@ -6,12 +8,15 @@ import {
   isAuth0EmailVerified,
   loginWithAuth0,
   sendVerificationEmail,
+  updateAuth0Password,
 } from "./auth0.service.js";
 
+import { sendPasswordResetEmail } from "./mailer.service.js";
+
 import type {
-  RegisterInput,
-  RegisterAdvisorInput,
   LoginInput,
+  RegisterAdvisorInput,
+  RegisterInput,
 } from "../validators/auth.validator.js";
 
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -51,6 +56,108 @@ async function trySendVerificationEmail(userId: string): Promise<boolean> {
   } catch (error) {
     console.error("Failed to send verification email:", error);
     return false;
+  }
+}
+
+function hashResetToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  const user = await prisma.users.findFirst({
+    where: {
+      email: {
+        equals: email.trim(),
+        mode: "insensitive",
+      },
+      account_status: "ACTIVE",
+    },
+    select: {
+      user_id: true,
+      email: true,
+    },
+  });
+
+  // Keep the response generic so callers cannot discover registered emails.
+  if (!user) return;
+
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = hashResetToken(token);
+
+  await prisma.password_reset_tokens.deleteMany({
+    where: { user_id: user.user_id },
+  });
+
+  const resetToken = await prisma.password_reset_tokens.create({
+    data: {
+      user_id: user.user_id,
+      token_hash: tokenHash,
+      expires_at: new Date(Date.now() + 15 * 60 * 1000),
+    },
+  });
+
+  try {
+    await sendPasswordResetEmail(user.email, token);
+  } catch (error) {
+    await prisma.password_reset_tokens.delete({
+      where: { token_id: resetToken.token_id },
+    });
+
+    console.error("Password reset email delivery failed:", error);
+  }
+}
+
+export async function completePasswordReset(
+  token: string,
+  password: string
+): Promise<void> {
+  const now = new Date();
+  const tokenHash = hashResetToken(token);
+
+  const resetToken = await prisma.password_reset_tokens.findUnique({
+    where: { token_hash: tokenHash },
+    include: {
+      users: {
+        select: { auth0_user_id: true },
+      },
+    },
+  });
+
+  if (
+    !resetToken ||
+    resetToken.used_at !== null ||
+    resetToken.expires_at <= now
+  ) {
+    throw new Error("INVALID_PASSWORD_RESET_TOKEN");
+  }
+
+  // Claim the token atomically so concurrent requests cannot both use it.
+  const claimed = await prisma.password_reset_tokens.updateMany({
+    where: {
+      token_id: resetToken.token_id,
+      used_at: null,
+      expires_at: { gt: now },
+    },
+    data: { used_at: now },
+  });
+
+  if (claimed.count !== 1) {
+    throw new Error("INVALID_PASSWORD_RESET_TOKEN");
+  }
+
+  try {
+    await updateAuth0Password(
+      resetToken.users.auth0_user_id,
+      password
+    );
+  } catch (error) {
+    // Permit a retry if Auth0 rejected or could not process the update.
+    await prisma.password_reset_tokens.updateMany({
+      where: { token_id: resetToken.token_id },
+      data: { used_at: null },
+    });
+
+    throw error;
   }
 }
 
@@ -142,21 +249,24 @@ export async function registerAdvisor(input: RegisterAdvisorInput) {
   if (existingUser) {
     throw new Error("An account with this email already exists");
   }
+
   const existingNic = await prisma.advisor_profiles.findFirst({
-  where: { nic: input.nic },
-});
+    where: { nic: input.nic },
+  });
 
-if (existingNic) {
-  throw new Error("An advisor with this NIC already exists");
-}
+  if (existingNic) {
+    throw new Error("An advisor with this NIC already exists");
+  }
 
-const existingRegistrationNumber = await prisma.advisor_profiles.findFirst({
-  where: { registration_number: input.registration_number },
-});
+  const existingRegistrationNumber = await prisma.advisor_profiles.findFirst({
+    where: { registration_number: input.registration_number },
+  });
 
-if (existingRegistrationNumber) {
-  throw new Error("An advisor with this registration number already exists");
-}
+  if (existingRegistrationNumber) {
+    throw new Error(
+      "An advisor with this registration number already exists"
+    );
+  }
 
   const advisorRole = await prisma.roles.findUnique({
     where: { role_name: "ADVISOR" },
@@ -198,16 +308,16 @@ if (existingRegistrationNumber) {
       });
 
       const profile = await tx.advisor_profiles.create({
-  data: {
-    user_id: user.user_id,
-    phone: input.phone,
-    nic: input.nic,
-    registration_number: input.registration_number,
-    qualifications: input.qualification,
-    experience_years: experienceYears[input.experience] ?? null,
-    specialization: input.qualification,
-  },
-});
+        data: {
+          user_id: user.user_id,
+          phone: input.phone,
+          nic: input.nic,
+          registration_number: input.registration_number,
+          qualifications: input.qualification,
+          experience_years: experienceYears[input.experience] ?? null,
+          specialization: input.qualification,
+        },
+      });
 
       return {
         user_id: user.user_id,

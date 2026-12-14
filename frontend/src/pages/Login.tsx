@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useState,
   type FormEvent,
@@ -13,10 +14,7 @@ import { useAuth } from "../auth/useAuth";
 import type { Role } from "../data/mockUsers";
 
 import AccountTypeModal from "../components/AccountTypeModal";
-
-/* ------------------------------------------------------------------ */
-/* Small building blocks                                               */
-/* ------------------------------------------------------------------ */
+import PasswordResetModal from "./PasswordResetModal";
 
 function Icon({
   children,
@@ -280,10 +278,6 @@ function Illustration() {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Page                                                                */
-/* ------------------------------------------------------------------ */
-
 export default function Login() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -291,6 +285,7 @@ export default function Login() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showResendVerification, setShowResendVerification] = useState(false);
@@ -298,6 +293,9 @@ export default function Login() {
   const [resendMessage, setResendMessage] = useState("");
   const [resendError, setResendError] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [resetMessage, setResetMessage] = useState("");
+  const [resetError, setResetError] = useState("");
 
   const [showAccountType, setShowAccountType] = useState(
     Boolean(
@@ -305,15 +303,30 @@ export default function Login() {
     )
   );
 
+  const [resetToken, setResetToken] = useState(
+    () => new URLSearchParams(location.hash.slice(1)).get("reset") ?? ""
+  );
+
+  useEffect(() => {
+    if (!resetToken) return;
+
+    window.history.replaceState(
+      null,
+      "",
+      `${location.pathname}${location.search}`
+    );
+  }, [location.pathname, location.search, resetToken]);
+
   const handleResendVerification = async () => {
+    setResendMessage("");
+    setResendError("");
+
     if (!email.trim()) {
       setResendError("Enter your email address first.");
       return;
     }
 
     setResending(true);
-    setResendMessage("");
-    setResendError("");
 
     try {
       const message = await resendVerificationEmail(email);
@@ -326,6 +339,50 @@ export default function Login() {
       );
     } finally {
       setResending(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setResetMessage("");
+    setResetError("");
+
+    if (!email.trim()) {
+      setResetError("Enter your email address first.");
+      return;
+    }
+
+    setResettingPassword(true);
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/auth/forgot-password`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim() }),
+        }
+      );
+
+      const result = (await response.json()) as { message?: string };
+
+      if (!response.ok) {
+        throw new Error(
+          result.message || "Unable to request a password reset."
+        );
+      }
+
+      setResetMessage(
+        result.message ||
+          "If your account exists, check your inbox for reset instructions."
+      );
+    } catch (err) {
+      setResetError(
+        err instanceof Error
+          ? err.message
+          : "Unable to request a password reset. Please try again."
+      );
+    } finally {
+      setResettingPassword(false);
     }
   };
 
@@ -370,7 +427,11 @@ export default function Login() {
         throw new Error("This account does not have a valid TaxMate role.");
       }
 
-      saveAccessToken(result.data.access_token, result.data.expires_in, rememberMe);
+      saveAccessToken(
+        result.data.access_token,
+        result.data.expires_in,
+        rememberMe
+      );
 
       saveSession(
         {
@@ -567,7 +628,7 @@ export default function Login() {
 
                     <input
                       id="password"
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       placeholder="Password"
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
@@ -575,23 +636,72 @@ export default function Login() {
                       autoComplete="current-password"
                       className="min-w-0 flex-1 bg-transparent py-[clamp(0.55rem,1.7dvh,0.875rem)] text-base text-slate-800 placeholder:text-slate-500 outline-none"
                     />
+
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-pressed={showPassword}
+                      className="text-slate-500 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-300"
+                    >
+                      <Icon>
+                        {showPassword ? (
+                          <>
+                            <path d="M3 3l18 18" />
+                            <path d="M10.6 10.6a2 2 0 002.8 2.8" />
+                            <path d="M9.9 5.2A10.7 10.7 0 0112 5c5 0 8.3 4.5 9 7-.2.8-.8 1.8-1.6 2.8" />
+                            <path d="M6.2 6.2C4.1 7.5 2.6 9.7 2 12c.7 2.5 4 7 10 7 1.1 0 2.1-.2 3-.5" />
+                          </>
+                        ) : (
+                          <>
+                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </>
+                        )}
+                      </Icon>
+                    </button>
                   </div>
                 </div>
 
-                <label
-                  htmlFor="rememberMe"
-                  className="flex items-center gap-2 text-sm text-slate-700"
-                >
-                  <input
-                    id="rememberMe"
-                    name="rememberMe"
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(event) => setRememberMe(event.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500"
-                  />
-                  Remember me
-                </label>
+                <div className="flex items-center justify-between gap-4">
+                  <label
+                    htmlFor="rememberMe"
+                    className="flex items-center gap-2 text-sm text-slate-700"
+                  >
+                    <input
+                      id="rememberMe"
+                      name="rememberMe"
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(event) =>
+                        setRememberMe(event.target.checked)
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500"
+                    />
+                    Remember me
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={handleForgotPassword}
+                    disabled={resettingPassword}
+                    className="text-sm font-semibold text-blue-700 underline disabled:opacity-60"
+                  >
+                    {resettingPassword ? "Sending..." : "Forgot password?"}
+                  </button>
+                </div>
+
+                {resetMessage && (
+                  <p role="status" className="text-sm text-slate-700">
+                    {resetMessage}
+                  </p>
+                )}
+
+                {resetError && (
+                  <p role="alert" className="text-sm text-red-600">
+                    {resetError}
+                  </p>
+                )}
 
                 {error && (
                   <p role="alert" className="text-center text-sm text-red-600">
@@ -607,9 +717,7 @@ export default function Login() {
                       disabled={resending}
                       className="font-semibold text-blue-700 underline disabled:opacity-60"
                     >
-                      {resending
-                        ? "Sending…"
-                        : "Resend verification email"}
+                      {resending ? "Sending…" : "Resend verification email"}
                     </button>
 
                     {resendMessage && (
@@ -629,14 +737,42 @@ export default function Login() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
+                  aria-busy={isSubmitting}
                   className="flex w-full items-center justify-center gap-3 rounded-full bg-linear-to-r from-blue-800 to-blue-500 py-[clamp(0.6rem,1.7dvh,0.875rem)] text-lg font-semibold text-white shadow-lg shadow-blue-600/30 transition hover:from-blue-900 hover:to-blue-600 focus:outline-none focus:ring-4 focus:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Icon>
-                    <path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4" />
-                    <path d="M10 17l5-5-5-5M15 12H3" />
-                  </Icon>
-
-                  Login
+                  {isSubmitting ? (
+                    <span className="flex items-center gap-2" role="status">
+                      <svg
+                        className="h-5 w-5 animate-spin"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          className="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          stroke="currentColor"
+                          strokeWidth="4"
+                        />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.4 0 0 5.4 0 12h4z"
+                        />
+                      </svg>
+                      Logging in...
+                    </span>
+                  ) : (
+                    <>
+                      <Icon>
+                        <path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4" />
+                        <path d="M10 17l5-5-5-5M15 12H3" />
+                      </Icon>
+                      Login
+                    </>
+                  )}
                 </button>
               </form>
 
@@ -663,6 +799,13 @@ export default function Login() {
         open={showAccountType}
         onClose={() => setShowAccountType(false)}
       />
+
+      {resetToken && (
+        <PasswordResetModal
+          token={resetToken}
+          onClose={() => setResetToken("")}
+        />
+      )}
     </main>
   );
 }

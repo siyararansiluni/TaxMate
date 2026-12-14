@@ -201,3 +201,34 @@ export async function loginWithAuth0(credentials: Auth0LoginInput) {
     expires_in: data.expires_in,
   };
 }
+
+
+export async function updateAuth0Password(
+  auth0UserId: string,
+  password: string
+): Promise<void> {
+  const token = await getManagementToken();
+
+  const response = await fetch(
+    `https://${auth0Domain}/api/v2/users/${encodeURIComponent(auth0UserId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        password,
+        connection,
+      }),
+    }
+  );
+
+  if (response.status === 400) {
+    throw new Error("PASSWORD_POLICY_REJECTED");
+  }
+
+  if (!response.ok) {
+    throw new Error("AUTH0_PASSWORD_UPDATE_FAILED");
+  }
+}

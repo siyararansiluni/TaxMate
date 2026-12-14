@@ -99,3 +99,19 @@ export const resendVerificationSchema = z.object({
 export type ResendVerificationInput = z.infer<
   typeof resendVerificationSchema
 >;
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email("Please provide a valid email address").max(255),
+});
+
+export const completePasswordResetSchema = z.object({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  password: z
+    .string()
+    .min(8, "Password must contain at least 8 characters")
+    .max(128),
+});
+
+export type CompletePasswordResetInput = z.infer<
+  typeof completePasswordResetSchema
+>;
