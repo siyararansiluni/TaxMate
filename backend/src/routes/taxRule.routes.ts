@@ -12,6 +12,9 @@ import {
   createTaxBracketController,
   updateTaxBracketController,
   deleteTaxBracketController,
+  getTaxRuleVersions,
+  getTaxRuleVersionById,
+  createTaxRuleVersionController,
 } from "../controllers/taxRule.controller.js";
 
 import { checkJwt } from "../config/auth0.js";
@@ -22,17 +25,25 @@ const router = Router();
 // Protect all tax rule routes
 router.use(checkJwt, requireAdmin);
 
+// Tax Rule Versions
+router.get("/versions", getTaxRuleVersions);
+router.get("/versions/:versionId", getTaxRuleVersionById);
+router.post("/versions", createTaxRuleVersionController);
+
+// Publish Tax Rule Version
+router.patch(
+  "/versions/:versionId/activate",
+  activateTaxRuleVersionController
+);
+
 // Tax Rules
 router.get("/", getTaxRules);
 router.get("/:ruleId", getTaxRuleById);
 router.post("/", createTaxRuleController);
 router.put("/:ruleId", updateTaxRuleController);
 
-// Tax Rule Version
-router.patch(
-  "/versions/:versionId/activate",
-  activateTaxRuleVersionController
-);
+
+
 
 // Tax Brackets
 router.get("/:ruleId/brackets", getTaxBrackets);
