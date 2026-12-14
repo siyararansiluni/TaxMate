@@ -1,37 +1,17 @@
 import {
-  createContext,
   useCallback,
   useEffect,
   useState,
   type ReactNode,
 } from "react";
 
-import type { Role } from "../data/mockUsers";
-import { clearSession, getAccessToken, saveSession } from "./session";
-
-export interface TaxMateUser {
-  user_id: string;
-  email: string;
-  roles: Role[];
-  taxpayer_profile: {
-    full_name: string;
-  } | null;
-  advisor_profile: {
-    qualifications: string | null;
-    experience_years: number | null;
-  } | null;
-}
-
-interface AuthContextType {
-  user: TaxMateUser | null;
-  isLoading: boolean;
-  error: string | null;
-  refreshUser: () => Promise<void>;
-}
-
-export const AuthContext = createContext<AuthContextType | undefined>(
-  undefined
-);
+import {
+  clearSession,
+  getAccessToken,
+  isRememberedSession,
+  saveSession,
+} from "./session";
+import { AuthContext, type TaxMateUser } from "./auth-context";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<TaxMateUser | null>(null);
@@ -67,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (response.status === 401 || response.status === 403) {
           clearSession();
         }
+
         throw new Error(
           result.message || "Unable to retrieve the authenticated user."
         );
@@ -85,7 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               "TaxMate User",
             role,
           },
-          false
+          isRememberedSession()
         );
       }
 

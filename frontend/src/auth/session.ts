@@ -50,14 +50,29 @@ export function clearSession() {
   localStorage.removeItem(ACCESS_TOKEN_EXPIRY_KEY);
 }
 
-export function saveAccessToken(accessToken: string, expiresIn?: number) {
-  sessionStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+export function saveAccessToken(
+  accessToken: string,
+  expiresIn: number | undefined,
+  remember: boolean
+) {
+  sessionStorage.removeItem(ACCESS_TOKEN_KEY);
+  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  sessionStorage.removeItem(ACCESS_TOKEN_EXPIRY_KEY);
+  localStorage.removeItem(ACCESS_TOKEN_EXPIRY_KEY);
+
+  const storage = remember ? localStorage : sessionStorage;
+  storage.setItem(ACCESS_TOKEN_KEY, accessToken);
+
   if (expiresIn) {
-    sessionStorage.setItem(
+    storage.setItem(
       ACCESS_TOKEN_EXPIRY_KEY,
       String(Date.now() + expiresIn * 1000)
     );
   }
+}
+
+export function isRememberedSession(): boolean {
+  return localStorage.getItem(ACCESS_TOKEN_KEY) !== null;
 }
 
 export function getAccessToken(): string | null {

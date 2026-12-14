@@ -297,6 +297,7 @@ export default function Login() {
   const [resending, setResending] = useState(false);
   const [resendMessage, setResendMessage] = useState("");
   const [resendError, setResendError] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
 
   const [showAccountType, setShowAccountType] = useState(
     Boolean(
@@ -345,6 +346,7 @@ export default function Login() {
           body: JSON.stringify({
             email: email.trim(),
             password,
+            rememberMe,
           }),
         }
       );
@@ -368,7 +370,7 @@ export default function Login() {
         throw new Error("This account does not have a valid TaxMate role.");
       }
 
-      saveAccessToken(result.data.access_token, result.data.expires_in);
+      saveAccessToken(result.data.access_token, result.data.expires_in, rememberMe);
 
       saveSession(
         {
@@ -379,7 +381,7 @@ export default function Login() {
             "TaxMate User",
           role,
         },
-        false
+        rememberMe
       );
 
       sessionStorage.removeItem(
@@ -575,6 +577,21 @@ export default function Login() {
                     />
                   </div>
                 </div>
+
+                <label
+                  htmlFor="rememberMe"
+                  className="flex items-center gap-2 text-sm text-slate-700"
+                >
+                  <input
+                    id="rememberMe"
+                    name="rememberMe"
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(event) => setRememberMe(event.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500"
+                  />
+                  Remember me
+                </label>
 
                 {error && (
                   <p role="alert" className="text-center text-sm text-red-600">
