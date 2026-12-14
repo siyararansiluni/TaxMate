@@ -5,7 +5,7 @@ import RegisterAdvisor from '../pages/RegisterAdvisor'
 
 import Home from '../pages/Home'
 import Login from '../pages/Login'
-import ComingSoon from '../pages/ComingSoon'
+import TaxRulesManagement from '../pages/TaxRulesManagement'
 import TaxPayerDashboard from '../pages/TaxPayerDashboard'
 import MyProfile from '../pages/MyProfile'
 import IncomeManagement from '../pages/IncomeManagement'
@@ -31,6 +31,8 @@ import ClientDetail from '../pages/ClientDetail'
 import AdminDashboard from '../pages/AdminDashboard'
 import AdminLayout from '../layouts/AdminLayout'
 import UserManagement from '../pages/UserManagement'
+ 
+
 
 function AppRoutes() {
   return (
@@ -85,9 +87,9 @@ function AppRoutes() {
     <Route path="/admin/dashboard" element={<AdminDashboard />} />
     <Route path="/admin/users" element={<UserManagement />} />
     <Route
-      path="/admin/tax-rules"
-      element={<ComingSoon title="Tax Rules Management" />}
-    />
+  path="/admin/tax-rules"
+  element={<TaxRulesManagement />}
+/>
   </Route>
 </Route>
       
