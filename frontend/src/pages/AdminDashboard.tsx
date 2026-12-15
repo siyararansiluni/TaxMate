@@ -1,75 +1,50 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+
+import { getAccessToken } from '../auth/session'
 
 type Period = 'Monthly' | 'Quarterly' | 'Yearly'
 type IconType = 'users' | 'advisor' | 'clock' | 'user' | 'document' | 'group' | 'settings'
 
-const chartData: Record<
-  Period,
-  { labels: string[]; users: number[]; advisors: number[] }
-> = {
-  Monthly: {
-    labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-    users: [4500, 5400, 5100, 5700, 6200, 5700, 6200, 6200, 6600, 7000, 7300, 7600],
-    advisors: [3300, 4000, 3700, 3500, 4000, 3600, 4100, 4600, 5100, 5600, 5400, 6000],
-  },
-  Quarterly: {
-    labels: ['Q1', 'Q2', 'Q3', 'Q4'],
-    users: [5000, 5900, 6500, 7300],
-    advisors: [3600, 3900, 4700, 5600],
-  },
-  Yearly: {
-    labels: ['2022', '2023', '2024', '2025', '2026'],
-    users: [3200, 4400, 5600, 6500, 7600],
-    advisors: [2100, 3000, 3900, 4700, 6000],
-  },
+interface DashboardStats {
+  totalUsers: number
+  taxpayers: number
+  advisors: number
+  admins: number
+  pendingAdvisorApprovals: number
 }
 
-const activities: {
-  title: string
-  detail: string
-  time: string
-  icon: IconType
-  color: string
-}[] = [
-  {
-    title: 'New user registered',
-    detail: 'user123@example.com',
-    time: '2 minutes ago',
-    icon: 'user',
-    color: 'bg-blue-100 text-blue-600',
-  },
-  {
-    title: 'Tax rule updated',
-    detail: 'by Admin',
-    time: '5 minutes ago',
-    icon: 'document',
-    color: 'bg-teal-100 text-teal-600',
-  },
-  {
-    title: 'New advisor approved',
-    detail: 'by Admin',
-    time: '10 minutes ago',
-    icon: 'group',
-    color: 'bg-violet-100 text-violet-600',
-  },
-  {
-    title: 'System settings updated',
-    detail: 'by Admin',
-    time: '15 minutes ago',
-    icon: 'settings',
-    color: 'bg-orange-100 text-orange-600',
-  },
-]
+interface DashboardUser {
+  user_id: string
+  email: string
+  created_at: string
+  user_roles: { roles: { role_name: string } }[]
+  taxpayer_profiles: { full_name: string; district?: string | null } | null
+}
 
-const regions = [
-  { name: 'Colombo District', users: 2450 },
-  { name: 'Gampaha District', users: 1820 },
-  { name: 'Kalutara District', users: 1320 },
-  { name: 'Other Regions', users: 2630 },
-]
+interface ApiResult<T> {
+  message?: string
+  data?: T
+}
 
-function Icon({ type, className = 'h-6 w-6' }: { type: IconType; className?: string }) {
+interface ChartData {
+  labels: string[]
+  users: number[]
+  advisors: number[]
+}
+
+interface Region {
+  name: string
+  users: number
+}
+
+function Icon({
+  type,
+  className = 'h-6 w-6',
+}: {
+  type: IconType
+  className?: string
+}) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -130,23 +105,275 @@ function Icon({ type, className = 'h-6 w-6' }: { type: IconType; className?: str
   )
 }
 
-function AdminDashboard() {
+function getBucketStart(date: Date, period: Period): Date {
+  const year = date.getUTCFullYear()
+  const month = date.getUTCMonth()
+
+  if (period === 'Yearly') {
+    return new Date(Date.UTC(year, 0, 1))
+  }
+
+  if (period === 'Quarterly') {
+    return new Date(Date.UTC(year, Math.floor(month / 3) * 3, 1))
+  }
+
+  return new Date(Date.UTC(year, month, 1))
+}
+
+function dateKey(date: Date): string {
+  return date.toISOString().slice(0, 10)
+}
+
+function buildChartData(users: DashboardUser[], period: Period): ChartData {
+  const bucketCount = period === 'Monthly' ? 12 : period === 'Quarterly' ? 4 : 5
+  const monthsPerBucket = period === 'Monthly' ? 1 : period === 'Quarterly' ? 3 : 12
+  const currentBucket = getBucketStart(new Date(), period)
+
+  const buckets = Array.from({ length: bucketCount }, (_, index) => {
+    const monthsBack = monthsPerBucket * (bucketCount - index - 1)
+    const start = new Date(
+      Date.UTC(
+        currentBucket.getUTCFullYear(),
+        currentBucket.getUTCMonth() - monthsBack,
+        1,
+      ),
+    )
+
+    let label: string
+
+    if (period === 'Monthly') {
+      const month = start.toLocaleString('en', {
+        month: 'short',
+        timeZone: 'UTC',
+      })
+      label = `${month} '${String(start.getUTCFullYear()).slice(-2)}`
+    } else if (period === 'Quarterly') {
+      label = `Q${Math.floor(start.getUTCMonth() / 3) + 1} ${start.getUTCFullYear()}`
+    } else {
+      label = String(start.getUTCFullYear())
+    }
+
+    return {
+      key: dateKey(start),
+      label,
+      users: 0,
+      advisors: 0,
+    }
+  })
+
+  const bucketByKey = new Map(buckets.map((bucket) => [bucket.key, bucket]))
+
+  for (const user of users) {
+    const createdAt = new Date(user.created_at)
+
+    if (Number.isNaN(createdAt.getTime())) {
+      continue
+    }
+
+    const key = dateKey(getBucketStart(createdAt, period))
+    const bucket = bucketByKey.get(key)
+
+    if (!bucket) {
+      continue
+    }
+
+    bucket.users += 1
+
+    if (user.user_roles.some(({ roles }) => roles.role_name === 'ADVISOR')) {
+      bucket.advisors += 1
+    }
+  }
+
+  return {
+    labels: buckets.map(({ label }) => label),
+    users: buckets.map(({ users: count }) => count),
+    advisors: buckets.map(({ advisors: count }) => count),
+  }
+}
+
+function getTopRegions(users: DashboardUser[]): Region[] {
+  const counts = new Map<string, number>()
+
+  for (const user of users) {
+    const district = user.taxpayer_profiles?.district?.trim()
+
+    if (district) {
+      counts.set(district, (counts.get(district) ?? 0) + 1)
+    }
+  }
+
+  const sorted = [...counts.entries()]
+    .map(([name, count]) => ({ name, users: count }))
+    .sort((a, b) => b.users - a.users)
+
+  if (sorted.length <= 4) {
+    return sorted
+  }
+
+  const topThree = sorted.slice(0, 3)
+  const otherCount = sorted.slice(3).reduce((sum, region) => sum + region.users, 0)
+
+  return [...topThree, { name: 'Other Regions', users: otherCount }]
+}
+
+function formatRelativeTime(value: string): string {
+  const date = new Date(value)
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000))
+
+  if (Number.isNaN(date.getTime())) {
+    return 'Recently'
+  }
+
+  if (elapsedSeconds < 60) {
+    return 'Just now'
+  }
+
+  const minutes = Math.floor(elapsedSeconds / 60)
+
+  if (minutes < 60) {
+    return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
+  }
+
+  const hours = Math.floor(minutes / 60)
+
+  if (hours < 24) {
+    return `${hours} hour${hours === 1 ? '' : 's'} ago`
+  }
+
+  const days = Math.floor(hours / 24)
+  return `${days} day${days === 1 ? '' : 's'} ago`
+}
+
+function formatAxisValue(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(value % 1000 === 0 ? 0 : 1)}k` : String(value)
+}
+
+export default function AdminDashboard() {
   const [period, setPeriod] = useState<Period>('Monthly')
-  const data = chartData[period]
-  const maxUsers = Math.max(...regions.map((region) => region.users))
+  const [stats, setStats] = useState<DashboardStats | null>(null)
+  const [users, setUsers] = useState<DashboardUser[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [retryCount, setRetryCount] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadDashboard() {
+      setLoading(true)
+      setError(null)
+
+      const accessToken = getAccessToken()
+
+      if (!accessToken) {
+        if (!cancelled) {
+          setError('Sign in as an admin to view dashboard statistics.')
+          setLoading(false)
+        }
+        return
+      }
+
+      try {
+        const headers = {
+          Authorization: `Bearer ${accessToken}`,
+        }
+
+        const [statsResponse, usersResponse] = await Promise.all([
+          fetch(`${import.meta.env.VITE_API_BASE_URL}/api/admin/dashboard`, {
+            headers,
+          }),
+          fetch(`${import.meta.env.VITE_API_BASE_URL}/api/admin/users`, {
+            headers,
+          }),
+        ])
+
+        const [statsResult, usersResult]: [
+          ApiResult<DashboardStats>,
+          ApiResult<DashboardUser[]>,
+        ] = await Promise.all([statsResponse.json(), usersResponse.json()])
+
+        if (!statsResponse.ok || !statsResult.data) {
+          throw new Error(statsResult.message || 'Unable to load dashboard statistics.')
+        }
+
+        if (!usersResponse.ok || !usersResult.data) {
+          throw new Error(usersResult.message || 'Unable to load user registration data.')
+        }
+
+        if (!cancelled) {
+          setStats(statsResult.data)
+          setUsers(usersResult.data)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : 'Unable to load dashboard data.',
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void loadDashboard()
+
+    return () => {
+      cancelled = true
+    }
+  }, [retryCount])
+
+  const chartData = useMemo(() => buildChartData(users, period), [users, period])
+  const regions = useMemo(() => getTopRegions(users), [users])
+  const recentUsers = useMemo(
+    () =>
+      [...users]
+        .sort(
+          (a, b) =>
+            new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+        )
+        .slice(0, 4),
+    [users],
+  )
+
+  const maxChartValue = Math.max(0, ...chartData.users, ...chartData.advisors)
+  const chartMaximum = Math.max(4, Math.ceil(maxChartValue / 4) * 4)
+  const chartTicks = [0, 1, 2, 3, 4].map((step) => (chartMaximum / 4) * step)
 
   const chartX = (index: number) =>
-    48 + (index / (data.labels.length - 1)) * 620
+    48 + (index / Math.max(chartData.labels.length - 1, 1)) * 620
 
-  const chartY = (value: number) => 178 - (value / 8000) * 145
+  const chartY = (value: number) => 178 - (value / chartMaximum) * 145
 
-  const userPoints = data.users
+  const userPoints = chartData.users
     .map((value, index) => `${chartX(index)},${chartY(value)}`)
     .join(' ')
 
-  const advisorPoints = data.advisors
+  const advisorPoints = chartData.advisors
     .map((value, index) => `${chartX(index)},${chartY(value)}`)
     .join(' ')
+
+  const roleTotal = stats
+    ? stats.taxpayers + stats.advisors + stats.admins
+    : 0
+
+  const taxpayerEnd =
+    roleTotal > 0 ? (stats!.taxpayers / roleTotal) * 100 : 0
+  const advisorEnd =
+    roleTotal > 0
+      ? taxpayerEnd + (stats!.advisors / roleTotal) * 100
+      : 0
+
+  const donutBackground =
+    roleTotal > 0
+      ? `conic-gradient(#2563EB 0% ${taxpayerEnd}%, #2DD4BF ${taxpayerEnd}% ${advisorEnd}%, #8B5CF6 ${advisorEnd}% 100%)`
+      : '#E2E8F0'
+
+  const maxRegionUsers = Math.max(1, ...regions.map((region) => region.users))
+
+  const rolePercent = (count: number) =>
+    roleTotal > 0 ? Math.round((count / roleTotal) * 100) : 0
 
   return (
     <div className="space-y-4 bg-slate-50 p-4 text-[#173453] sm:p-6">
@@ -158,40 +385,66 @@ function AdminDashboard() {
           </p>
         </div>
 
-        <label className="flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm shadow-sm">
-          <span className="sr-only">Date range</span>
-          <span aria-hidden="true">▦</span>
-          <select className="bg-transparent outline-none">
-            <option>Last 12 Months</option>
-            <option>Last 30 Days</option>
-            <option>Last 7 Days</option>
-          </select>
-        </label>
+        <button
+          type="button"
+          onClick={() => setRetryCount((count) => count + 1)}
+          disabled={loading}
+          className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold shadow-sm disabled:opacity-60"
+        >
+          {loading ? 'Refreshing...' : 'Refresh'}
+        </button>
       </header>
+
+      {error && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setRetryCount((count) => count + 1)}
+            className="rounded-lg border border-red-300 px-3 py-1.5 font-semibold hover:bg-red-100"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <section
         aria-label="Dashboard statistics"
-        className="grid gap-4 md:grid-cols-3"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
       >
         <StatCard
           icon="users"
           label="Total Users"
-          value="12,540"
-          detail="8.5% from last period"
+          value={formatCount(stats?.totalUsers, loading)}
+          detail="Registered accounts"
         />
+
+        <StatCard
+    icon="user"
+    label="Taxpayers"
+    value={formatCount(stats?.taxpayers, loading)}
+    detail="Accounts with the taxpayer role"
+  />
+
         <StatCard
           icon="advisor"
           label="Tax Advisors"
-          value="48"
-          detail="12.3% from last period"
+          value={formatCount(stats?.advisors, loading)}
+          detail="Accounts with the advisor role"
         />
+
         <div className="flex items-center gap-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
           <div className="rounded-full bg-blue-100 p-3 text-blue-600">
             <Icon type="clock" className="h-8 w-8" />
           </div>
           <div>
             <p className="text-sm font-semibold">Pending Advisor Approvals</p>
-            <p className="mt-1 text-2xl font-bold">07</p>
+            <p className="mt-1 text-2xl font-bold">
+              {formatCount(stats?.pendingAdvisorApprovals, loading)}
+            </p>
             <Link
               to="/admin/users"
               className="mt-1 inline-block text-sm font-semibold text-blue-600 hover:text-blue-800"
@@ -206,6 +459,7 @@ function AdminDashboard() {
         <div className="rounded-xl border border-blue-200 bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-bold">▥ &nbsp; System Overview</h2>
+
             <div
               className="flex rounded-full bg-slate-50 p-1"
               aria-label="Chart period"
@@ -231,11 +485,11 @@ function AdminDashboard() {
           <div className="mt-3 flex justify-end gap-4 text-xs text-slate-600">
             <span className="flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
-              Users
+              New registrations
             </span>
             <span className="flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-full bg-teal-400" />
-              Advisors
+              New advisors
             </span>
           </div>
 
@@ -244,10 +498,11 @@ function AdminDashboard() {
               viewBox="0 0 700 220"
               className="w-full"
               role="img"
-              aria-label={`${period} user and advisor activity chart`}
+              aria-label={`${period} new user and advisor registrations`}
             >
-              {[0, 2000, 4000, 6000, 8000].map((tick) => {
+              {chartTicks.map((tick) => {
                 const y = chartY(tick)
+
                 return (
                   <g key={tick}>
                     <line
@@ -263,13 +518,13 @@ function AdminDashboard() {
                       fill="#64748B"
                       fontSize="12"
                     >
-                      {tick === 0 ? '0' : `${tick / 1000}k`}
+                      {formatAxisValue(tick)}
                     </text>
                   </g>
                 )
               })}
 
-              {data.labels.map((label, index) => (
+              {chartData.labels.map((label, index) => (
                 <g key={label}>
                   <line
                     x1={chartX(index)}
@@ -307,18 +562,18 @@ function AdminDashboard() {
                 strokeLinecap="round"
               />
 
-              {data.users.map((value, index) => (
+              {chartData.users.map((value, index) => (
                 <circle
-                  key={`user-${index}`}
+                  key={`user-${chartData.labels[index]}`}
                   cx={chartX(index)}
                   cy={chartY(value)}
                   r="3.5"
                   fill="#2563EB"
                 />
               ))}
-              {data.advisors.map((value, index) => (
+              {chartData.advisors.map((value, index) => (
                 <circle
-                  key={`advisor-${index}`}
+                  key={`advisor-${chartData.labels[index]}`}
                   cx={chartX(index)}
                   cy={chartY(value)}
                   r="3.5"
@@ -333,26 +588,38 @@ function AdminDashboard() {
           <h2 className="font-bold">
             <span className="text-blue-600">●</span> &nbsp; User Distribution
           </h2>
+
           <div className="flex flex-wrap items-center justify-center gap-5 py-5">
             <div
               className="flex h-40 w-40 shrink-0 items-center justify-center rounded-full"
-              style={{
-                background:
-                  'conic-gradient(#2563EB 0% 68%, #2DD4BF 68% 88%, #8B5CF6 88% 100%)',
-              }}
+              style={{ background: donutBackground }}
               role="img"
-              aria-label="User distribution: taxpayers 68%, tax advisors 20%, administrators 12%"
+              aria-label={`Role distribution: ${stats?.taxpayers ?? 0} taxpayers, ${stats?.advisors ?? 0} advisors, ${stats?.admins ?? 0} administrators`}
             >
               <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-white text-center">
-                <strong className="text-xl">12,540</strong>
-                <span className="text-xs">Total Users</span>
+                <strong className="text-xl">
+                  {formatCount(stats ? roleTotal : undefined, loading)}
+                </strong>
+                <span className="text-xs">Role Assignments</span>
               </div>
             </div>
 
             <ul className="space-y-3 text-sm">
-              <Legend color="bg-blue-600" label="Taxpayers" value="68%" />
-              <Legend color="bg-teal-400" label="Tax Advisors" value="20%" />
-              <Legend color="bg-violet-500" label="Administrators" value="12%" />
+              <Legend
+                color="bg-blue-600"
+                label="Taxpayers"
+                value={stats ? `${stats.taxpayers.toLocaleString()} (${rolePercent(stats.taxpayers)}%)` : '—'}
+              />
+              <Legend
+                color="bg-teal-400"
+                label="Tax Advisors"
+                value={stats ? `${stats.advisors.toLocaleString()} (${rolePercent(stats.advisors)}%)` : '—'}
+              />
+              <Legend
+                color="bg-violet-500"
+                label="Administrators"
+                value={stats ? `${stats.admins.toLocaleString()} (${rolePercent(stats.admins)}%)` : '—'}
+              />
             </ul>
           </div>
         </div>
@@ -361,7 +628,7 @@ function AdminDashboard() {
       <section className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-blue-200 bg-white p-4">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-bold">⚡ &nbsp; Recent Activities</h2>
+            <h2 className="font-bold">⚡ &nbsp; Recent Registrations</h2>
             <Link
               to="/admin/users"
               className="text-sm font-semibold text-blue-600 hover:text-blue-800"
@@ -370,62 +637,85 @@ function AdminDashboard() {
             </Link>
           </div>
 
-          <ul className="mt-3 divide-y divide-slate-100">
-            {activities.map((activity) => (
-              <li
-                key={activity.title}
-                className="flex items-center gap-3 py-2.5"
-              >
-                <span className={`rounded-full p-2 ${activity.color}`}>
-                  <Icon type={activity.icon} className="h-5 w-5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold">{activity.title}</p>
-                  <p className="truncate text-xs text-slate-500">
-                    {activity.detail}
-                  </p>
-                </div>
-                <time className="shrink-0 text-xs text-slate-500">
-                  {activity.time}
-                </time>
-              </li>
-            ))}
-          </ul>
+          {recentUsers.length > 0 ? (
+            <ul className="mt-3 divide-y divide-slate-100">
+              {recentUsers.map((user) => (
+                <li
+                  key={user.user_id}
+                  className="flex items-center gap-3 py-2.5"
+                >
+                  <span className="rounded-full bg-blue-100 p-2 text-blue-600">
+                    <Icon type="user" className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold">New user registered</p>
+                    <p className="truncate text-xs text-slate-500">{user.email}</p>
+                  </div>
+                  <time className="shrink-0 text-xs text-slate-500">
+                    {formatRelativeTime(user.created_at)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-4 text-sm text-slate-500">
+              {loading ? 'Loading registrations...' : 'No registrations found.'}
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border border-blue-200 bg-white p-4">
-          <h2 className="font-bold">📍 &nbsp; Top Regions by User Count</h2>
-          <div className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 bg-blue-50 px-3 py-2 text-xs font-semibold">
-            <span>Region</span>
-            <span>Users</span>
-          </div>
-          <ul>
-            {regions.map((region) => (
-              <li
-                key={region.name}
-                className="grid grid-cols-[1fr_auto] items-center gap-x-4 border-b border-slate-100 px-3 py-3 text-sm"
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <span className="w-32 shrink-0 truncate sm:w-36">
-                    {region.name}
-                  </span>
-                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-blue-50">
-                    <span
-                      className="block h-full rounded-full bg-blue-600"
-                      style={{
-                        width: `${(region.users / maxUsers) * 100}%`,
-                      }}
-                    />
-                  </span>
-                </span>
-                <span>{region.users.toLocaleString()}</span>
-              </li>
-            ))}
-          </ul>
+          <h2 className="font-bold">📍 &nbsp; Top Districts by Taxpayer Count</h2>
+
+          {regions.length > 0 ? (
+            <>
+              <div className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 bg-blue-50 px-3 py-2 text-xs font-semibold">
+                <span>District</span>
+                <span>Taxpayers</span>
+              </div>
+              <ul>
+                {regions.map((region) => (
+                  <li
+                    key={region.name}
+                    className="grid grid-cols-[1fr_auto] items-center gap-x-4 border-b border-slate-100 px-3 py-3 text-sm"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="w-32 shrink-0 truncate sm:w-36">
+                        {region.name}
+                      </span>
+                      <span className="h-2 flex-1 overflow-hidden rounded-full bg-blue-50">
+                        <span
+                          className="block h-full rounded-full bg-blue-600"
+                          style={{
+                            width: `${(region.users / maxRegionUsers) * 100}%`,
+                          }}
+                        />
+                      </span>
+                    </span>
+                    <span>{region.users.toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="mt-4 text-sm text-slate-500">
+              {loading
+                ? 'Loading district data...'
+                : 'No district data is available from the admin users API.'}
+            </p>
+          )}
         </div>
       </section>
     </div>
   )
+}
+
+function formatCount(value: number | undefined, loading: boolean): string {
+  if (value !== undefined) {
+    return value.toLocaleString()
+  }
+
+  return loading ? 'Loading...' : '—'
 }
 
 function StatCard({
@@ -447,7 +737,7 @@ function StatCard({
       <div>
         <p className="text-sm font-semibold">{label}</p>
         <p className="text-2xl font-bold">{value}</p>
-        <p className="text-xs text-emerald-500">↑ &nbsp;{detail}</p>
+        <p className="text-xs text-slate-500">{detail}</p>
       </div>
     </div>
   )
@@ -470,5 +760,3 @@ function Legend({
     </li>
   )
 }
-
-export default AdminDashboard
