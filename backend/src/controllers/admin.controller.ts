@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import {
   findAdminUserById,
+   getAdminDashboardStats,
   listAdminUsers,
 } from "../services/admin.service.js";
 
@@ -66,6 +67,28 @@ export async function getAdminUserById(
     res.status(500).json({
       status: "error",
       message: "Failed to retrieve user",
+    });
+  }
+}
+
+export async function getAdminDashboard(
+  _req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const stats = await getAdminDashboardStats();
+
+    res.status(200).json({
+      status: "success",
+      message: "Dashboard stats retrieved successfully",
+      data: stats,
+    });
+  } catch (error) {
+    console.error("Get admin dashboard error:", error);
+
+    res.status(500).json({
+      status: "error",
+      message: "Failed to retrieve dashboard stats",
     });
   }
 }

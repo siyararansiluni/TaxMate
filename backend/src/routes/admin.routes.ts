@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import {
+  getAdminDashboard,
   getAdminUserById,
   getAdminUsers,
 } from "../controllers/admin.controller.js";
@@ -13,5 +14,7 @@ router.use(checkJwt, requireAdmin);
 
 router.get("/users", getAdminUsers);
 router.get("/users/:userId", getAdminUserById);
+
+router.get("/dashboard", getAdminDashboard);
 
 export default router;

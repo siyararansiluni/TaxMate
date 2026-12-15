@@ -46,3 +46,24 @@ export async function findAdminUserById(userId: string) {
     select: adminUserSelect,
   });
 }
+
+export async function getAdminDashboardStats() {
+  const [totalUsers, taxpayers, advisors, admins, pendingAdvisorApprovals] =
+    await Promise.all([
+      prisma.users.count(),
+      prisma.user_roles.count({
+        where: { roles: { is: { role_name: "TAXPAYER" } } },
+      }),
+      prisma.user_roles.count({
+        where: { roles: { is: { role_name: "ADVISOR" } } },
+      }),
+      prisma.user_roles.count({
+        where: { roles: { is: { role_name: "ADMIN" } } },
+      }),
+      prisma.advisor_applications.count({
+        where: { status: "PENDING" },
+      }),
+    ]);
+
+  return { totalUsers, taxpayers, advisors, admins, pendingAdvisorApprovals };
+}
