@@ -1,6 +1,18 @@
 
 import { prisma } from "../config/database.js";
 
+// Custom error class for expected income-related errors
+export class IncomeServiceError extends Error {
+  statusCode: number;
+
+  constructor(message: string, statusCode: number) {
+    super(message);
+    this.name = "IncomeServiceError";
+    this.statusCode = statusCode;
+  }
+}
+
+// Get taxpayer ID using authenticated Auth0 user ID
 async function getTaxpayerId(auth0UserId: string) {
   const user = await prisma.users.findUnique({
     where: { auth0_user_id: auth0UserId },
@@ -15,11 +27,17 @@ async function getTaxpayerId(auth0UserId: string) {
   });
 
   if (!user || user.account_status !== "ACTIVE") {
-    throw new Error("User account not found or inactive");
+    throw new IncomeServiceError(
+      "User account not found or inactive",
+      403
+    );
   }
 
   if (!user.taxpayer_profiles) {
-    throw new Error("Taxpayer profile not found");
+    throw new IncomeServiceError(
+      "Taxpayer profile not found",
+      404
+    );
   }
 
   return user.taxpayer_profiles.taxpayer_id;
@@ -66,7 +84,10 @@ export async function createIncomeRecord(
   });
 
   if (!category || !category.is_active) {
-    throw new Error("Invalid or inactive income category");
+    throw new IncomeServiceError(
+      "Invalid or inactive income category",
+      400
+    );
   }
 
   const taxPeriod = await prisma.tax_periods.findUnique({
@@ -74,7 +95,10 @@ export async function createIncomeRecord(
   });
 
   if (!taxPeriod) {
-    throw new Error("Tax period not found");
+    throw new IncomeServiceError(
+      "Tax period not found",
+      404
+    );
   }
 
   if (input.employment_id) {
@@ -87,7 +111,10 @@ export async function createIncomeRecord(
     });
 
     if (!employment) {
-      throw new Error("Invalid employment record");
+      throw new IncomeServiceError(
+        "Invalid employment record",
+        400
+      );
     }
   }
 
@@ -104,6 +131,7 @@ export async function createIncomeRecord(
   });
 }
 
+// Input type for updating income records
 type UpdateIncomeInput = {
   category_id?: string;
   tax_period_id?: string;
@@ -113,6 +141,7 @@ type UpdateIncomeInput = {
   description?: string | null;
 };
 
+// UPDATE an existing income record
 export async function updateIncomeRecord(
   auth0UserId: string,
   incomeId: string,
@@ -128,11 +157,15 @@ export async function updateIncomeRecord(
   });
 
   if (!existingRecord) {
-    throw new Error("Income record not found");
+    throw new IncomeServiceError(
+      "Income record not found",
+      404
+    );
   }
 
   const categoryId = input.category_id ?? existingRecord.category_id;
   const taxPeriodId = input.tax_period_id ?? existingRecord.tax_period_id;
+
   const employmentId =
     input.employment_id !== undefined
       ? input.employment_id
@@ -144,7 +177,10 @@ export async function updateIncomeRecord(
     });
 
     if (!category || !category.is_active) {
-      throw new Error("Invalid or inactive income category");
+      throw new IncomeServiceError(
+        "Invalid or inactive income category",
+        400
+      );
     }
   }
 
@@ -154,7 +190,10 @@ export async function updateIncomeRecord(
     });
 
     if (!taxPeriod) {
-      throw new Error("Tax period not found");
+      throw new IncomeServiceError(
+        "Tax period not found",
+        404
+      );
     }
   }
 
@@ -168,7 +207,10 @@ export async function updateIncomeRecord(
     });
 
     if (!employment) {
-      throw new Error("Invalid employment record");
+      throw new IncomeServiceError(
+        "Invalid employment record",
+        400
+      );
     }
   }
 
@@ -199,6 +241,7 @@ export async function updateIncomeRecord(
   });
 }
 
+// DELETE an existing income record
 export async function deleteIncomeRecord(
   auth0UserId: string,
   incomeId: string
@@ -213,7 +256,10 @@ export async function deleteIncomeRecord(
   });
 
   if (!existingRecord) {
-    throw new Error("Income record not found");
+    throw new IncomeServiceError(
+      "Income record not found",
+      404
+    );
   }
 
   return prisma.income_records.delete({
