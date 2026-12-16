@@ -36,7 +36,11 @@ type ApiResponse = {
   data: ApiDocument[];
 };
 
-const years = ["2025/2026", "2024/2025", "2023/2024"];
+const taxPeriodIds: Record<string, string> = {
+  "2025/2026": "aeeaeefd-4e6a-44b1-8662-c3916efbf17c",
+};
+
+const availableUploadYears = Object.keys(taxPeriodIds);
 
 const categories: Category[] = [
   "Income proof",
@@ -62,6 +66,7 @@ function Documents() {
   const [showUpload, setShowUpload] = useState(false);
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
+  const [uploading, setUploading] = useState(false);
 
   const [file, setFile] = useState<File | null>(null);
   const [category, setCategory] = useState("");
@@ -208,47 +213,113 @@ useEffect(() => {
     setError("");
   };
 
-  // Demo upload functionality - backend upload is not connected yet
-  const uploadDocument = (
-    event: React.FormEvent<HTMLFormElement>
-  ) => {
-    event.preventDefault();
-    setError("");
 
-    if (!file || !category || !year) {
-      setError("Please select a file, category and tax year.");
-      return;
+const uploadDocument = async (
+  event: React.FormEvent<HTMLFormElement>
+) => {
+event.preventDefault();
+  setError("");
+  setSuccess("");
+
+  if (!file || !category || !year) {
+    setError("Please select a file, category and tax year.");
+    return;
+  }
+
+  if (!documentName.trim()) {
+    setError("Please enter a document name.");
+    return;
+  }
+
+  const token = getAccessToken();
+
+  if (!token) {
+    setError("Please log in again.");
+    return;
+  }
+
+  const taxPeriodId = taxPeriodIds[year];
+
+  if (!taxPeriodId) {
+    setError("Invalid tax year selected.");
+    return;
+  }
+
+  try {
+    setUploading(true);
+
+    const formData = new FormData();
+
+    formData.append("file", file, documentName.trim());
+    formData.append("category", category);
+    formData.append("taxPeriodId", taxPeriodId);
+
+    const response = await fetch(
+      `${import.meta.env.VITE_API_BASE_URL}/api/documents`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || "Failed to upload document."
+      );
     }
 
-    if (!documentName.trim()) {
-      setError("Please enter a document name.");
-      return;
-    }
-
-    const newDocument: DocumentItem = {
-      id: crypto.randomUUID(),
-      name: documentName.trim(),
-      category: category as Category,
-      year,
-      uploaded: new Date().toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }),
-      size: file.size,
-      file,
-    };
-
-    setDocuments((previous) => [newDocument, ...previous]);
+    closeForm();
 
     setYearFilter("");
     setCategoryFilter("");
     setSearch("");
 
-    closeForm();
     setSuccess("Document uploaded successfully!");
-  };
 
+    const refreshResponse = await fetch(
+      `${import.meta.env.VITE_API_BASE_URL}/api/documents`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    if (!refreshResponse.ok) {
+      throw new Error("Upload succeeded, but failed to refresh documents.");
+    }
+
+    const refreshResult: ApiResponse = await refreshResponse.json();
+
+    setDocuments(
+      refreshResult.data.map((item) => ({
+        id: item.document_id,
+        name: item.file_name,
+        category: categories.includes(
+          item.document_category as Category
+        )
+          ? (item.document_category as Category)
+          : "Other",
+        year: item.tax_year || "",
+        uploaded: new Date(item.uploaded_at).toLocaleDateString("en-GB"),
+        size: Number(item.file_size),
+      }))
+    );
+  } catch (err) {
+    setError(
+      err instanceof Error
+        ? err.message
+        : "Something went wrong during upload."
+    );
+  } finally {
+    setUploading(false);
+  }
+};
   // Demo view/download functionality
   const openDocument = (
     doc: DocumentItem,
@@ -376,7 +447,7 @@ useEffect(() => {
             >
               <option value="">All Tax Years</option>
 
-              {years.map((item) => (
+              {availableUploadYears.map((item) => (
                 <option key={item} value={item}>
                   {item}
                 </option>
@@ -646,11 +717,11 @@ useEffect(() => {
                 >
                   <option value="">Select Tax Year</option>
 
-                  {years.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
+                    {availableUploadYears.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                      ))}
                 </select>
               </div>
 
@@ -670,10 +741,11 @@ useEffect(() => {
                 </button>
 
                 <button
-                  type="submit"
-                  className="rounded-lg bg-[#2563EB] px-6 py-3 text-sm font-semibold text-white hover:bg-blue-700"
+                   type="submit"
+                   disabled={uploading}
+                   className="rounded-lg bg-[#2563EB] px-6 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Upload Document
+                   {uploading ? "Uploading..." : "Upload Document"}
                 </button>
               </div>
             </form>

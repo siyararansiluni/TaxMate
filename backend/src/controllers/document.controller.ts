@@ -1,6 +1,15 @@
 
 import type { Request, Response } from "express";
-import { getDocumentsForUser } from "../services/document.service.js";
+import {
+  getDocumentsForUser,
+  uploadDocumentForUser,
+} from "../services/document.service.js";
+
+type UploadedFile = {
+  originalname: string;
+  mimetype: string;
+  buffer: Buffer;
+};
 
 export async function getDocumentsController(
   req: Request,
@@ -58,6 +67,103 @@ export async function getDocumentsController(
     res.status(500).json({
       status: "error",
       message: "Failed to retrieve documents",
+    });
+  }
+}
+
+export async function uploadDocumentController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const auth0UserId = req.auth?.payload.sub;
+
+  if (typeof auth0UserId !== "string") {
+    res.status(401).json({
+      status: "error",
+      message: "Invalid authentication token",
+    });
+    return;
+  }
+
+  try {
+    const uploadedFile = (
+      req as Request & { file?: UploadedFile }
+    ).file;
+
+    if (!uploadedFile) {
+      res.status(400).json({
+        status: "error",
+        message: "Please select a file to upload",
+      });
+      return;
+    }
+
+    const category = req.body.category;
+    const taxPeriodId = req.body.taxPeriodId;
+
+    if (typeof category !== "string" || !category.trim()) {
+      res.status(400).json({
+        status: "error",
+        message: "Document category is required",
+      });
+      return;
+    }
+
+    if (
+      taxPeriodId !== undefined &&
+      typeof taxPeriodId !== "string"
+    ) {
+      res.status(400).json({
+        status: "error",
+        message: "Invalid tax period",
+      });
+      return;
+    }
+
+    const document = await uploadDocumentForUser({
+      auth0UserId,
+      fileName: uploadedFile.originalname,
+      fileType: uploadedFile.mimetype,
+      fileBuffer: uploadedFile.buffer,
+      category: category.trim(),
+      taxPeriodId,
+    });
+
+    res.status(201).json({
+      status: "success",
+      message: "Document uploaded successfully",
+      data: document,
+    });
+  } catch (error) {
+    console.error("Upload document error:", error);
+
+    const message =
+      error instanceof Error ? error.message : "";
+
+    if (
+      message === "Only PDF, JPG and PNG files are allowed" ||
+      message === "Invalid document category" ||
+      message === "File must be between 1 byte and 5 MB" ||
+      message === "Invalid tax period"
+    ) {
+      res.status(400).json({
+        status: "error",
+        message,
+      });
+      return;
+    }
+
+    if (message === "Taxpayer profile not found") {
+      res.status(404).json({
+        status: "error",
+        message,
+      });
+      return;
+    }
+
+    res.status(500).json({
+      status: "error",
+      message: "Failed to upload document",
     });
   }
 }
