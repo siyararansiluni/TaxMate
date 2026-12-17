@@ -17,8 +17,8 @@ model advisor_applications {
   reviewed_at      DateTime?        @db.Timestamptz(6)
   remarks          String?
   created_at       DateTime         @default(now()) @db.Timestamptz(6)
-  advisor_profiles advisor_profiles @relation(fields: [advisor_id], references: [advisor_id], onDelete: NoAction, onUpdate: NoAction)
-  users            users?           @relation(fields: [reviewed_by], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+  advisor_profiles advisor_profiles @relation(fields: [advisor_id], references: [advisor_id], onDelete: Cascade, onUpdate: NoAction)
+  users            users?           @relation(fields: [reviewed_by], references: [user_id], onDelete: SetNull, onUpdate: NoAction)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -34,7 +34,7 @@ model advisor_profiles {
   created_at           DateTime               @default(now()) @db.Timestamptz(6)
   updated_at           DateTime               @default(now()) @db.Timestamptz(6)
   advisor_applications advisor_applications[]
-  users                users                  @relation(fields: [user_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+  users                users                  @relation(fields: [user_id], references: [user_id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -49,7 +49,7 @@ model deduction_records {
   updated_at        DateTime          @default(now()) @db.Timestamptz(6)
   deduction_types   deduction_types   @relation(fields: [deduction_type_id], references: [deduction_type_id], onDelete: NoAction, onUpdate: NoAction)
   tax_periods       tax_periods       @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
-  taxpayer_profiles taxpayer_profiles @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  taxpayer_profiles taxpayer_profiles @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model deduction_types {
@@ -73,7 +73,7 @@ model documents {
   tax_period_id     String?  @db.Uuid
   large_object_oid  Int?     @unique(map: "documents_large_object_oid_key") @db.Oid
 
-  taxpayer_profiles taxpayer_profiles  @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  taxpayer_profiles taxpayer_profiles  @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: Cascade, onUpdate: NoAction)
   tax_periods       tax_periods?       @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
   return_documents  return_documents[]
 }
@@ -99,15 +99,15 @@ model expense_records {
   updated_at         DateTime           @default(now()) @db.Timestamptz(6)
   expense_categories expense_categories @relation(fields: [category_id], references: [category_id], onDelete: NoAction, onUpdate: NoAction)
   tax_periods        tax_periods        @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
-  taxpayer_profiles  taxpayer_profiles  @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  taxpayer_profiles  taxpayer_profiles  @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model income_categories {
   category_id    String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   category_name  String           @unique @db.VarChar(100)
   description    String?
-  is_active      Boolean          @default(true)
   income_records income_records[]
+  is_active      Boolean          @default(true)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -123,9 +123,9 @@ model income_records {
   created_at           DateTime              @default(now()) @db.Timestamptz(6)
   updated_at           DateTime              @default(now()) @db.Timestamptz(6)
   income_categories    income_categories     @relation(fields: [category_id], references: [category_id], onDelete: NoAction, onUpdate: NoAction)
-  taxpayer_employments taxpayer_employments? @relation(fields: [employment_id, taxpayer_id], references: [employment_id, taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  taxpayer_employments taxpayer_employments? @relation(fields: [employment_id, taxpayer_id], references: [employment_id, taxpayer_id], onDelete: Cascade, onUpdate: NoAction)
   tax_periods          tax_periods           @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
-  taxpayer_profiles    taxpayer_profiles     @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  taxpayer_profiles    taxpayer_profiles     @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: Cascade, onUpdate: NoAction)
   details              Json?                 @db.JsonB
 }
 
@@ -186,7 +186,7 @@ model tax_calculation_details {
   taxable_amount   Decimal          @default(0) @db.Decimal(15, 2)
   applied_rate     Decimal?         @db.Decimal(7, 4)
   tax_amount       Decimal          @default(0) @db.Decimal(15, 2)
-  tax_calculations tax_calculations @relation(fields: [calculation_id], references: [calculation_id], onDelete: NoAction, onUpdate: NoAction)
+  tax_calculations tax_calculations @relation(fields: [calculation_id], references: [calculation_id], onDelete: Cascade, onUpdate: NoAction)
   tax_rules        tax_rules?       @relation(fields: [rule_id], references: [rule_id], onDelete: NoAction, onUpdate: NoAction)
 }
 
@@ -203,7 +203,7 @@ model tax_calculations {
   calculated_at           DateTime                  @default(now()) @db.Timestamptz(6)
   tax_calculation_details tax_calculation_details[]
   tax_periods             tax_periods               @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
-  taxpayer_profiles       taxpayer_profiles         @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  taxpayer_profiles       taxpayer_profiles         @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: Cascade, onUpdate: NoAction)
   tax_rule_versions       tax_rule_versions         @relation(fields: [version_id, tax_period_id], references: [version_id, tax_period_id], onDelete: NoAction, onUpdate: NoAction)
   tax_return_revisions    tax_return_revisions[]
 }
@@ -246,8 +246,8 @@ model tax_return_revisions {
   return_data      Json              @default("{}")
   status           String            @default("DRAFT") @db.VarChar(30)
   created_at       DateTime          @default(now()) @db.Timestamptz(6)
-  tax_calculations tax_calculations? @relation(fields: [calculation_id], references: [calculation_id], onDelete: NoAction, onUpdate: NoAction)
-  tax_returns      tax_returns       @relation(fields: [return_id], references: [return_id], onDelete: NoAction, onUpdate: NoAction)
+  tax_calculations tax_calculations? @relation(fields: [calculation_id], references: [calculation_id], onDelete: Cascade, onUpdate: NoAction)
+  tax_returns      tax_returns       @relation(fields: [return_id], references: [return_id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([return_id, revision_number])
 }
@@ -263,7 +263,7 @@ model tax_returns {
   return_documents     return_documents[]
   tax_return_revisions tax_return_revisions[]
   tax_periods          tax_periods            @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
-  taxpayer_profiles    taxpayer_profiles      @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  taxpayer_profiles    taxpayer_profiles      @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([taxpayer_id, tax_period_id])
 }
@@ -316,7 +316,7 @@ model taxpayer_employments {
   employer_address  String?           @db.VarChar(255)
   income_records    income_records[]
   tax_periods       tax_periods       @relation(fields: [tax_period_id], references: [tax_period_id], onDelete: NoAction, onUpdate: NoAction)
-  taxpayer_profiles taxpayer_profiles @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: NoAction, onUpdate: NoAction)
+  taxpayer_profiles taxpayer_profiles @relation(fields: [taxpayer_id], references: [taxpayer_id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([employment_id, taxpayer_id])
 }
@@ -347,7 +347,7 @@ model taxpayer_profiles {
   tax_calculations           tax_calculations[]
   tax_returns                tax_returns[]
   taxpayer_employments       taxpayer_employments[]
-  users                      users                  @relation(fields: [user_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+  users                      users                  @relation(fields: [user_id], references: [user_id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model user_roles {
