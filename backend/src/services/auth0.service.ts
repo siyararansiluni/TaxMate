@@ -143,9 +143,16 @@ export async function deleteAuth0User(userId: string): Promise<void> {
     }
   );
 
-  if (!response.ok) {
-    throw new Error("Failed to delete Auth0 user");
+  if (response.status === 404) {
+    return; // Already deleted; safe for retries.
   }
+
+ if (!response.ok) {
+  const details = await response.text();
+  throw new Error(
+    `Failed to delete Auth0 user (HTTP ${response.status}): ${details}`
+  );
+}
 }
 
 // ========================================
@@ -230,5 +237,30 @@ export async function updateAuth0Password(
 
   if (!response.ok) {
     throw new Error("AUTH0_PASSWORD_UPDATE_FAILED");
+  }
+  
+}
+
+
+export async function setAuth0UserBlocked(
+  auth0UserId: string,
+  blocked: boolean
+): Promise<void> {
+  const token = await getManagementToken();
+
+  const response = await fetch(
+    `https://${auth0Domain}/api/v2/users/${encodeURIComponent(auth0UserId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ blocked }),
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error("Failed to update Auth0 user status");
   }
 }
