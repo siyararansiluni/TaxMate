@@ -7,6 +7,7 @@ import authRoutes from "./routes/auth.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
 import taxRuleRoutes from "./routes/taxRule.routes.js";
 import documentRoutes from "./routes/document.routes.js";
+import taxPeriodRoutes from "./routes/taxPeriod.routes.js";
 
 const app = express();
 
@@ -32,6 +33,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/admin/tax-rules", taxRuleRoutes);
 app.use("/api/documents", documentRoutes);
+app.use("/api/tax-periods", taxPeriodRoutes);
 
 // Health check endpoint
 app.get("/health", (_req, res) => {

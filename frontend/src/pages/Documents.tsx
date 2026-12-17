@@ -35,12 +35,18 @@ type ApiResponse = {
   message: string;
   data: ApiDocument[];
 };
-
-const taxPeriodIds: Record<string, string> = {
-  "2025/2026": "aeeaeefd-4e6a-44b1-8662-c3916efbf17c",
+type TaxPeriod = {
+  tax_period_id: string;
+  period_name: string;
+  start_date: string;
+  end_date: string;
 };
 
-const availableUploadYears = Object.keys(taxPeriodIds);
+type TaxPeriodResponse = {
+  status: string;
+  message: string;
+  data: TaxPeriod[];
+};
 
 const categories: Category[] = [
   "Income proof",
@@ -57,6 +63,8 @@ const formatSize = (bytes: number) =>
 
 function Documents() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [taxPeriods, setTaxPeriods] = useState<TaxPeriod[]>([]);
+  const [allTaxPeriods, setAllTaxPeriods] = useState<TaxPeriod[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [yearFilter, setYearFilter] = useState("");
@@ -75,6 +83,83 @@ function Documents() {
 
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+  const fetchTaxPeriods = async () => {
+    try {
+      const token = getAccessToken();
+
+      if (!token) {
+        throw new Error("Please log in again.");
+      }
+
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/tax-periods`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const result: TaxPeriodResponse = await response.json();
+
+      if (!response.ok || result.status !== "success") {
+        throw new Error(result.message || "Failed to load tax periods");
+      }
+
+      setTaxPeriods(result.data);
+    } catch (error) {
+      console.error("Fetch tax periods error:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load tax periods"
+      );
+    }
+  };
+
+  fetchTaxPeriods();
+}, []);
+
+
+useEffect(() => {
+  const fetchAllTaxPeriods = async () => {
+    try {
+      const token = getAccessToken();
+
+      if (!token) {
+        throw new Error("Please log in again.");
+      }
+
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/tax-periods/all`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const result: TaxPeriodResponse = await response.json();
+
+      if (!response.ok || result.status !== "success") {
+        throw new Error(result.message || "Failed to load all tax periods");
+      }
+
+      setAllTaxPeriods(result.data);
+    } catch (error) {
+      console.error("Fetch all tax periods error:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load all tax periods"
+      );
+    }
+  };
+
+  fetchAllTaxPeriods();
+}, []);
+
 
   const inputClass =
     "w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 outline-none focus:border-blue-500";
@@ -238,12 +323,16 @@ event.preventDefault();
     return;
   }
 
-  const taxPeriodId = taxPeriodIds[year];
+const selectedTaxPeriod = taxPeriods.find(
+  (period) => period.period_name === year
+);
 
-  if (!taxPeriodId) {
-    setError("Invalid tax year selected.");
-    return;
-  }
+if (!selectedTaxPeriod) {
+  setError("Invalid tax year selected.");
+  return;
+}
+
+const taxPeriodId = selectedTaxPeriod.tax_period_id;
 
   try {
     setUploading(true);
@@ -447,9 +536,9 @@ event.preventDefault();
             >
               <option value="">All Tax Years</option>
 
-              {availableUploadYears.map((item) => (
-                <option key={item} value={item}>
-                  {item}
+              {allTaxPeriods.map((period) => (
+                <option key={period.tax_period_id} value={period.period_name}>
+                  {period.period_name}
                 </option>
               ))}
             </select>
@@ -717,11 +806,11 @@ event.preventDefault();
                 >
                   <option value="">Select Tax Year</option>
 
-                    {availableUploadYears.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                      ))}
+                    {taxPeriods.map((period) => (
+                      <option key={period.tax_period_id} value={period.period_name}>
+                        {period.period_name}
+                     </option>
+                    ))}
                 </select>
               </div>
 

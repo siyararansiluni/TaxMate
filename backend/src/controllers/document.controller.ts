@@ -98,6 +98,20 @@ export async function uploadDocumentController(
       return;
     }
 
+    const fileName = uploadedFile.originalname
+  .replace(/\\/g, "/")
+  .split("/")
+  .pop()
+  ?.trim();
+
+if (!fileName || fileName.length > 255) {
+  res.status(400).json({
+    status: "error",
+    message: "File name must be between 1 and 255 characters",
+  });
+  return;
+}
+
     const category = req.body.category;
     const taxPeriodId = req.body.taxPeriodId;
 
@@ -110,24 +124,24 @@ export async function uploadDocumentController(
     }
 
     if (
-      taxPeriodId !== undefined &&
-      typeof taxPeriodId !== "string"
-    ) {
-      res.status(400).json({
-        status: "error",
-        message: "Invalid tax period",
-      });
-      return;
-    }
+  typeof taxPeriodId !== "string" ||
+  !taxPeriodId.trim()
+) {
+  res.status(400).json({
+    status: "error",
+    message: "Tax period is required",
+  });
+  return;
+}
 
     const document = await uploadDocumentForUser({
       auth0UserId,
-      fileName: uploadedFile.originalname,
+      fileName,
       fileType: uploadedFile.mimetype,
       fileBuffer: uploadedFile.buffer,
       category: category.trim(),
       taxPeriodId,
-    });
+      });
 
     res.status(201).json({
       status: "success",
