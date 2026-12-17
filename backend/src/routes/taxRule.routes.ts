@@ -19,11 +19,12 @@ import {
 
 import { checkJwt } from "../config/auth0.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
+import { requireActiveAccount } from "../middleware/requireActiveAccount.js";
 
 const router = Router();
 
 // Protect all tax rule routes
-router.use(checkJwt, requireAdmin);
+router.use(checkJwt, requireActiveAccount, requireAdmin);
 
 // Tax Rule Versions
 router.get("/versions", getTaxRuleVersions);

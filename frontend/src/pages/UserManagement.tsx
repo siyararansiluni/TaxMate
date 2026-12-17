@@ -9,7 +9,11 @@ import {
 import { getAccessToken } from '../auth/session'
 
 type UserRole = 'Tax Payer' | 'Tax Advisor'
-type AccountStatus = 'Active' | 'Pending Approval' | 'Deactivated'
+type AccountStatus =
+  | 'Active'
+  | 'Pending Approval'
+  | 'Pending Verification'
+  | 'Deactivated'
 type RoleFilter = 'All roles' | UserRole
 
 interface User {
@@ -44,6 +48,7 @@ function mapApiUser(user: ApiUser): User {
     ACTIVE: 'Active',
     PENDING: 'Pending Approval',
     PENDING_APPROVAL: 'Pending Approval',
+    PENDING_VERIFICATION: 'Pending Verification',
     DEACTIVATED: 'Deactivated',
   }
 
@@ -65,10 +70,45 @@ function mapApiUser(user: ApiUser): User {
   }
 }
 
+async function sendAdminUserAction(
+  userId: string,
+  method: 'PATCH' | 'DELETE',
+  status?: 'ACTIVE' | 'DEACTIVATED',
+): Promise<void> {
+  const accessToken = getAccessToken()
+
+  if (!accessToken) {
+    throw new Error('Sign in as an admin to manage users.')
+  }
+
+  const url = `${import.meta.env.VITE_API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}${
+    method === 'PATCH' ? '/status' : ''
+  }`
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+  }
+
+  const options: RequestInit = { method, headers }
+
+  if (status) {
+    headers['Content-Type'] = 'application/json'
+    options.body = JSON.stringify({ status })
+  }
+
+  const response = await fetch(url, options)
+  const result = (await response.json()) as { message?: string }
+
+  if (!response.ok) {
+    throw new Error(result.message || 'Unable to update user.')
+  }
+}
+
 export default function UserManagement() {
   const [users, setUsers] = useState<User[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [searchDraft, setSearchDraft] = useState('')
   const [roleDraft, setRoleDraft] = useState<RoleFilter>('All roles')
   const [appliedSearch, setAppliedSearch] = useState('')
@@ -141,7 +181,6 @@ export default function UserManagement() {
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        // If the delete popup is open, close only that one first
         if (deletingUser) {
           setDeletingUser(null)
           return
@@ -177,30 +216,59 @@ export default function UserManagement() {
     setAppliedRole(roleDraft)
   }
 
-  function updateUserStatus(userId: string, status: AccountStatus) {
-    setUsers((currentUsers) =>
-      currentUsers.map((user) =>
-        user.id === userId ? { ...user, status } : user,
-      ),
-    )
+  async function updateUserStatus(
+    userId: string,
+    status: 'Active' | 'Deactivated',
+  ): Promise<boolean> {
+    setActionError(null)
 
-    setManagingUser((currentUser) =>
-      currentUser?.id === userId ? { ...currentUser, status } : currentUser,
-    )
+    try {
+      await sendAdminUserAction(
+        userId,
+        'PATCH',
+        status === 'Active' ? 'ACTIVE' : 'DEACTIVATED',
+      )
+
+      setUsers((currentUsers) =>
+        currentUsers.map((user) =>
+          user.id === userId ? { ...user, status } : user,
+        ),
+      )
+
+      setManagingUser((currentUser) =>
+        currentUser?.id === userId ? { ...currentUser, status } : currentUser,
+      )
+
+      return true
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Unable to update user.',
+      )
+      return false
+    }
   }
 
-  // Opens the custom confirmation popup (replaces window.confirm)
   function deleteUser(user: User) {
+    setActionError(null)
     setDeletingUser(user)
   }
 
-  // Runs when the admin clicks "Yes, delete" in the popup
-  function confirmDeleteUser(user: User) {
-    setUsers((currentUsers) =>
-      currentUsers.filter((currentUser) => currentUser.id !== user.id),
-    )
-    setManagingUser(null)
-    setDeletingUser(null)
+  async function confirmDeleteUser(user: User): Promise<void> {
+    setActionError(null)
+
+    try {
+      await sendAdminUserAction(user.id, 'DELETE')
+
+      setUsers((currentUsers) =>
+        currentUsers.filter((currentUser) => currentUser.id !== user.id),
+      )
+      setManagingUser(null)
+      setDeletingUser(null)
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Unable to delete user.',
+      )
+    }
   }
 
   return (
@@ -353,7 +421,10 @@ export default function UserManagement() {
                     <td className="px-4 py-3 text-center">
                       <button
                         type="button"
-                        onClick={() => setManagingUser(user)}
+                        onClick={() => {
+                          setActionError(null)
+                          setManagingUser(user)
+                        }}
                         aria-label={`Manage ${user.name}`}
                         title="Manage user"
                         className="inline-flex rounded p-2 text-slate-800 hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
@@ -424,6 +495,12 @@ export default function UserManagement() {
         <ModalShell title="Manage User" onClose={() => setManagingUser(null)}>
           <UserSummary user={managingUser} />
 
+          {actionError && (
+            <p role="alert" className="px-5 pt-3 text-sm text-red-600">
+              {actionError}
+            </p>
+          )}
+
           <div className="px-5 pb-5">
             <p className="text-xs font-semibold text-[#173453]">
               Account Status
@@ -435,7 +512,9 @@ export default function UserManagement() {
                   ? 'User can log in to the system.'
                   : managingUser.status === 'Deactivated'
                     ? 'User cannot log in to the system.'
-                    : 'This account is awaiting approval.'}
+                    : managingUser.status === 'Pending Verification'
+                      ? 'User must verify their email before signing in.'
+                      : 'This account is awaiting approval.'}
               </span>
             </div>
           </div>
@@ -452,7 +531,9 @@ export default function UserManagement() {
             <button
               type="button"
               disabled={managingUser.status === 'Deactivated'}
-              onClick={() => updateUserStatus(managingUser.id, 'Deactivated')}
+              onClick={() => {
+                void updateUserStatus(managingUser.id, 'Deactivated')
+              }}
               className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Deactivate
@@ -461,7 +542,9 @@ export default function UserManagement() {
             <button
               type="button"
               disabled={managingUser.status === 'Active'}
-              onClick={() => updateUserStatus(managingUser.id, 'Active')}
+              onClick={() => {
+                void updateUserStatus(managingUser.id, 'Active')
+              }}
               className="rounded-md border border-blue-200 bg-blue-100 px-3 py-2.5 text-sm font-semibold text-blue-800 hover:bg-blue-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Activate
@@ -473,13 +556,20 @@ export default function UserManagement() {
       {deletingUser && (
         <DeleteUserModal
           user={deletingUser}
+          error={actionError}
           onCancel={() => setDeletingUser(null)}
-          onConfirm={() => confirmDeleteUser(deletingUser)}
+          onConfirm={() => {
+            void confirmDeleteUser(deletingUser)
+          }}
           onDeactivate={
             deletingUser.status !== 'Deactivated'
               ? () => {
-                  updateUserStatus(deletingUser.id, 'Deactivated')
-                  setDeletingUser(null)
+                  void updateUserStatus(
+                    deletingUser.id,
+                    'Deactivated',
+                  ).then((updated) => {
+                    if (updated) setDeletingUser(null)
+                  })
                 }
               : undefined
           }
@@ -493,6 +583,7 @@ function StatusBadge({ status }: { status: AccountStatus }) {
   const styles: Record<AccountStatus, string> = {
     Active: 'bg-emerald-100 text-emerald-700',
     'Pending Approval': 'bg-amber-100 text-amber-800',
+    'Pending Verification': 'bg-amber-100 text-amber-800',
     Deactivated: 'bg-slate-100 text-slate-600',
   }
 
@@ -610,11 +701,13 @@ function ModalShell({
 
 function DeleteUserModal({
   user,
+  error,
   onCancel,
   onConfirm,
   onDeactivate,
 }: {
   user: User
+  error: string | null
   onCancel: () => void
   onConfirm: () => void
   onDeactivate?: () => void
@@ -671,9 +764,14 @@ function DeleteUserModal({
           Delete this user?
         </h2>
         <p className="mt-1 text-center text-sm text-slate-500">
-          This will permanently remove the account and the user will lose access
-          to TaxMate. This action can&apos;t be undone.
+          The Auth0 sign-in, profile, and linked database records will be permanently deleted.
         </p>
+
+        {error && (
+          <p role="alert" className="mt-3 text-center text-sm text-red-600">
+            {error}
+          </p>
+        )}
 
         <div className="mt-4 flex items-center gap-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-blue-200 bg-white text-blue-400">
