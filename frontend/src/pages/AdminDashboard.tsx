@@ -4,7 +4,15 @@ import { Link } from 'react-router-dom'
 import { getAccessToken } from '../auth/session'
 
 type Period = 'Monthly' | 'Quarterly' | 'Yearly'
-type IconType = 'users' | 'advisor' | 'clock' | 'user' | 'document' | 'group' | 'settings'
+type IconType =
+  | 'users'
+  | 'advisor'
+  | 'clock'
+  | 'user'
+  | 'document'
+  | 'group'
+  | 'settings'
+  | 'refresh'
 
 interface DashboardStats {
   totalUsers: number
@@ -33,10 +41,7 @@ interface ChartData {
   advisors: number[]
 }
 
-interface Region {
-  name: string
-  users: number
-}
+
 
 function Icon({
   type,
@@ -101,6 +106,14 @@ function Icon({
           <path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" />
         </>
       )}
+      {type === 'refresh' && (
+  <>
+    <path d="M20 11a8 8 0 0 0-14.9-4L4 9" />
+    <path d="M4 5v4h4" />
+    <path d="M4 13a8 8 0 0 0 14.9 4L20 15" />
+    <path d="M20 19v-4h-4" />
+  </>
+)}
     </svg>
   )
 }
@@ -177,7 +190,10 @@ function buildChartData(users: DashboardUser[], period: Period): ChartData {
       continue
     }
 
-    bucket.users += 1
+    if (user.user_roles.some(({ roles }) => roles.role_name === 'TAXPAYER')) {
+  bucket.users += 1
+}
+
 
     if (user.user_roles.some(({ roles }) => roles.role_name === 'ADVISOR')) {
       bucket.advisors += 1
@@ -191,31 +207,9 @@ function buildChartData(users: DashboardUser[], period: Period): ChartData {
   }
 }
 
-function getTopRegions(users: DashboardUser[]): Region[] {
-  const counts = new Map<string, number>()
 
-  for (const user of users) {
-    const district = user.taxpayer_profiles?.district?.trim()
 
-    if (district) {
-      counts.set(district, (counts.get(district) ?? 0) + 1)
-    }
-  }
-
-  const sorted = [...counts.entries()]
-    .map(([name, count]) => ({ name, users: count }))
-    .sort((a, b) => b.users - a.users)
-
-  if (sorted.length <= 4) {
-    return sorted
-  }
-
-  const topThree = sorted.slice(0, 3)
-  const otherCount = sorted.slice(3).reduce((sum, region) => sum + region.users, 0)
-
-  return [...topThree, { name: 'Other Regions', users: otherCount }]
-}
-
+ 
 function formatRelativeTime(value: string): string {
   const date = new Date(value)
   const elapsedSeconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000))
@@ -325,7 +319,7 @@ export default function AdminDashboard() {
   }, [retryCount])
 
   const chartData = useMemo(() => buildChartData(users, period), [users, period])
-  const regions = useMemo(() => getTopRegions(users), [users])
+  
   const recentUsers = useMemo(
     () =>
       [...users]
@@ -370,8 +364,7 @@ export default function AdminDashboard() {
       ? `conic-gradient(#2563EB 0% ${taxpayerEnd}%, #2DD4BF ${taxpayerEnd}% ${advisorEnd}%, #8B5CF6 ${advisorEnd}% 100%)`
       : '#E2E8F0'
 
-  const maxRegionUsers = Math.max(1, ...regions.map((region) => region.users))
-
+ 
   const rolePercent = (count: number) =>
     roleTotal > 0 ? Math.round((count / roleTotal) * 100) : 0
 
@@ -386,13 +379,18 @@ export default function AdminDashboard() {
         </div>
 
         <button
-          type="button"
-          onClick={() => setRetryCount((count) => count + 1)}
-          disabled={loading}
-          className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold shadow-sm disabled:opacity-60"
-        >
-          {loading ? 'Refreshing...' : 'Refresh'}
-        </button>
+  type="button"
+  onClick={() => setRetryCount((count) => count + 1)}
+  disabled={loading}
+  aria-label="Refresh dashboard"
+  title="Refresh dashboard"
+  className="rounded-lg border border-blue-200 bg-white p-2 text-blue-600 shadow-sm hover:bg-blue-50 disabled:opacity-60"
+>
+  <Icon
+    type="refresh"
+    className={`h-5 w-5 ${loading ? 'animate-spin' : ''}`}
+  />
+</button>
       </header>
 
       {error && (
@@ -412,9 +410,28 @@ export default function AdminDashboard() {
       )}
 
       <section
-        aria-label="Dashboard statistics"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+  aria-label="Dashboard statistics"
+  className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+>
+  <div className="flex items-center gap-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+    <div className="rounded-full bg-blue-100 p-3 text-blue-600">
+      <Icon type="clock" className="h-8 w-8" />
+    </div>
+    <div>
+      <p className="text-sm font-semibold">Pending Advisor Approvals</p>
+      <p className="mt-1 text-2xl font-bold">
+        {formatCount(stats?.pendingAdvisorApprovals, loading)}
+      </p>
+      <Link
+        to="/admin/advisor-applications"
+        className="mt-1 inline-block text-sm font-semibold text-blue-600 hover:text-blue-800"
       >
+        Review Requests →
+      </Link>
+    </div>
+  </div>
+
+  {/* Keep the Total Users, Taxpayers, and Tax Advisors cards below this. */}
         <StatCard
           icon="users"
           label="Total Users"
@@ -436,23 +453,8 @@ export default function AdminDashboard() {
           detail="Accounts with the advisor role"
         />
 
-        <div className="flex items-center gap-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
-          <div className="rounded-full bg-blue-100 p-3 text-blue-600">
-            <Icon type="clock" className="h-8 w-8" />
-          </div>
-          <div>
-            <p className="text-sm font-semibold">Pending Advisor Approvals</p>
-            <p className="mt-1 text-2xl font-bold">
-              {formatCount(stats?.pendingAdvisorApprovals, loading)}
-            </p>
-            <Link
-              to="/admin/users"
-              className="mt-1 inline-block text-sm font-semibold text-blue-600 hover:text-blue-800"
-            >
-              Review Requests →
-            </Link>
-          </div>
-        </div>
+       
+        
       </section>
 
       <section className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
@@ -485,7 +487,7 @@ export default function AdminDashboard() {
           <div className="mt-3 flex justify-end gap-4 text-xs text-slate-600">
             <span className="flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
-              New registrations
+              New taxpayers
             </span>
             <span className="flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-full bg-teal-400" />
@@ -498,7 +500,7 @@ export default function AdminDashboard() {
               viewBox="0 0 700 220"
               className="w-full"
               role="img"
-              aria-label={`${period} new user and advisor registrations`}
+              aria-label={`${period} new taxpayers and advisors`}
             >
               {chartTicks.map((tick) => {
                 const y = chartY(tick)
@@ -665,46 +667,41 @@ export default function AdminDashboard() {
         </div>
 
         <div className="rounded-xl border border-blue-200 bg-white p-4">
-          <h2 className="font-bold">📍 &nbsp; Top Districts by Taxpayer Count</h2>
+  <h2 className="font-bold">Sri Lanka Tax Rules Overview</h2>
 
-          {regions.length > 0 ? (
-            <>
-              <div className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 bg-blue-50 px-3 py-2 text-xs font-semibold">
-                <span>District</span>
-                <span>Taxpayers</span>
-              </div>
-              <ul>
-                {regions.map((region) => (
-                  <li
-                    key={region.name}
-                    className="grid grid-cols-[1fr_auto] items-center gap-x-4 border-b border-slate-100 px-3 py-3 text-sm"
-                  >
-                    <span className="flex min-w-0 items-center gap-3">
-                      <span className="w-32 shrink-0 truncate sm:w-36">
-                        {region.name}
-                      </span>
-                      <span className="h-2 flex-1 overflow-hidden rounded-full bg-blue-50">
-                        <span
-                          className="block h-full rounded-full bg-blue-600"
-                          style={{
-                            width: `${(region.users / maxRegionUsers) * 100}%`,
-                          }}
-                        />
-                      </span>
-                    </span>
-                    <span>{region.users.toLocaleString()}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="mt-4 text-sm text-slate-500">
-              {loading
-                ? 'Loading district data...'
-                : 'No district data is available from the admin users API.'}
-            </p>
-          )}
-        </div>
+  <div className="mt-4 flex items-center justify-between rounded-lg bg-blue-50 p-4">
+    <div>
+      <p className="text-3xl font-bold text-[#173453]">12</p>
+      <p className="text-sm text-slate-600">Active Tax Rules</p>
+    </div>
+    <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+      Active
+    </span>
+  </div>
+
+  <ul className="mt-4 divide-y divide-slate-100">
+    {[
+      'Personal Income Tax',
+      'Tax Relief & Deductions',
+      'APIT / PAYE',
+    ].map((rule) => (
+      <li
+        key={rule}
+        className="flex items-center justify-between gap-3 py-3 text-sm"
+      >
+        <span className="font-medium text-slate-700">{rule}</span>
+        <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800">
+          Active
+        </span>
+      </li>
+    ))}
+  </ul>
+
+  <div className="mt-4 rounded-lg border border-slate-200 p-3">
+    <p className="text-sm font-semibold text-[#173453]">Tax Year 2025/2026</p>
+    <p className="mt-1 text-xs text-slate-500">Current period</p>
+  </div>
+</div>
       </section>
     </div>
   )

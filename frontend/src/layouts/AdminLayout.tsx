@@ -10,12 +10,14 @@ const ADMIN_NAV: NavItem[] = [
   { label: 'Dashboard', to: '/admin/dashboard' },
   { label: 'User Management', to: '/admin/users' },
   { label: 'Tax Rules Management', to: '/admin/tax-rules' },
+  { label: 'Advisor Applications', to: '/admin/advisor-applications' },
 ]
 
 const pageTitles: Record<string, string> = {
   '/admin/dashboard': 'Administrator Dashboard',
   '/admin/users': 'User Management',
   '/admin/tax-rules': 'Tax Rules Management',
+  '/admin/advisor-applications': 'Pending Advisor Applications',
 }
 
 export default function AdminLayout() {
