@@ -201,7 +201,7 @@ export async function login(req: Request, res: Response) {
 
     return res.status(500).json({
       status: "error",
-      message: "Login failed. Please try again.",
+      message: "Login failed , Account Deactivated or Deleted. Please contact admin support for assistance.",
     });
   }
 }

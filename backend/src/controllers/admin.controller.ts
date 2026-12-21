@@ -7,6 +7,7 @@ import {
   getAdminDashboardStats,
   listAdminUsers,
   setAdminUserStatus,
+  listPendingAdvisorApplications,
 } from "../services/admin.service.js";
 
 const userIdSchema = z.string().uuid();
@@ -234,5 +235,24 @@ export async function deleteAdminUser(
       }
     : {}),
 });
+  }
+}
+export async function getPendingAdvisorApplications(
+  _req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const applications = await listPendingAdvisorApplications();
+    res.status(200).json({
+      status: "success",
+      message: "Pending advisor applications retrieved successfully",
+      data: applications,
+    });
+  } catch (error) {
+    console.error("Get pending advisor applications error:", error);
+    res.status(500).json({
+      status: "error",
+      message: "Failed to retrieve pending advisor applications",
+    });
   }
 }

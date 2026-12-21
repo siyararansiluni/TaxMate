@@ -31,6 +31,7 @@ import ClientDetail from '../pages/ClientDetail'
 import AdminDashboard from '../pages/AdminDashboard'
 import AdminLayout from '../layouts/AdminLayout'
 import UserManagement from '../pages/UserManagement'
+import PendingAdvisorApplications from '../pages/PendingAdvisorApplications'
  
 
 
@@ -89,6 +90,10 @@ function AppRoutes() {
     <Route
   path="/admin/tax-rules"
   element={<TaxRulesManagement />}
+ />
+ <Route
+  path="/admin/advisor-applications"
+  element={<PendingAdvisorApplications />}
 />
   </Route>
 </Route>
