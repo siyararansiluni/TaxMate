@@ -2,7 +2,6 @@ import {
   useEffect,
   useMemo,
   useState,
-  type FormEvent,
   type ReactNode,
 } from 'react'
 
@@ -15,6 +14,10 @@ type AccountStatus =
   | 'Pending Verification'
   | 'Deactivated'
 type RoleFilter = 'All roles' | UserRole
+
+type StatusFilter = 'All statuses' | AccountStatus
+
+
 
 interface User {
   id: string
@@ -111,11 +114,11 @@ export default function UserManagement() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [searchDraft, setSearchDraft] = useState('')
   const [roleDraft, setRoleDraft] = useState<RoleFilter>('All roles')
-  const [appliedSearch, setAppliedSearch] = useState('')
-  const [appliedRole, setAppliedRole] = useState<RoleFilter>('All roles')
   const [viewingUser, setViewingUser] = useState<User | null>(null)
   const [managingUser, setManagingUser] = useState<User | null>(null)
   const [deletingUser, setDeletingUser] = useState<User | null>(null)
+  const [statusFilter, setStatusFilter] =
+  useState<StatusFilter>('All statuses')
 
   useEffect(() => {
     let cancelled = false
@@ -194,27 +197,24 @@ export default function UserManagement() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [viewingUser, managingUser, deletingUser])
 
-  const filteredUsers = useMemo(() => {
-    const search = appliedSearch.trim().toLowerCase()
+ const filteredUsers = useMemo(() => {
+  const search = searchDraft.trim().toLowerCase()
 
-    return users.filter((user) => {
-      const matchesSearch =
-        search.length === 0 ||
-        user.name.toLowerCase().includes(search) ||
-        user.email.toLowerCase().includes(search)
+  return users.filter((user) => {
+    const matchesSearch =
+      search.length === 0 ||
+      user.name.toLowerCase().includes(search) ||
+      user.email.toLowerCase().includes(search)
 
-      const matchesRole =
-        appliedRole === 'All roles' || user.role === appliedRole
+    const matchesRole =
+      roleDraft === 'All roles' || user.role === roleDraft
 
-      return matchesSearch && matchesRole
-    })
-  }, [users, appliedSearch, appliedRole])
+    const matchesStatus =
+      statusFilter === 'All statuses' || user.status === statusFilter
 
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setAppliedSearch(searchDraft)
-    setAppliedRole(roleDraft)
-  }
+    return matchesSearch && matchesRole && matchesStatus
+  })
+}, [users, searchDraft, roleDraft, statusFilter])
 
   async function updateUserStatus(
     userId: string,
@@ -283,10 +283,7 @@ export default function UserManagement() {
       </header>
 
       <section className="mt-6">
-        <form
-          onSubmit={applyFilters}
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:items-end"
-        >
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:items-end">
           <div>
             <label
               htmlFor="user-search"
@@ -305,6 +302,9 @@ export default function UserManagement() {
           </div>
 
           <div className="relative">
+            <label htmlFor="role-filter" className="sr-only">
+              Filter by role
+            </label>
             <select
               id="role-filter"
               value={roleDraft}
@@ -337,14 +337,7 @@ export default function UserManagement() {
               <path d="m5 7.5 5 5 5-5" />
             </svg>
           </div>
-
-          <button
-            type="submit"
-            className="h-10 rounded-md bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2"
-          >
-            Apply filters
-          </button>
-        </form>
+        </div>
 
         <div className="mt-6 overflow-x-auto rounded-xl border border-[#5B84B1] bg-white">
           <table className="w-full min-w-200 text-left text-sm">
@@ -359,9 +352,46 @@ export default function UserManagement() {
                 <th scope="col" className="px-4 py-3 font-semibold">
                   Role
                 </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Account Status
-                </th>
+              
+  <th scope="col" className="px-4 pt-5 pb-3 font-semibold">
+  <label htmlFor="account-status-filter">Account Status</label>
+  <div className="relative mt-1">
+    <select
+      id="account-status-filter"
+      value={statusFilter}
+      onChange={(event) => {
+        const value = event.target.value
+        if (
+          value === 'All statuses' ||
+          value === 'Active' ||
+          value === 'Deactivated' ||
+          value === 'Pending Approval' ||
+          value === 'Pending Verification'
+        ) {
+          setStatusFilter(value)
+        }
+      }}
+      className="block w-full min-w-32 appearance-none rounded-md border border-slate-300 bg-white py-1 pl-2 pr-8 text-xs"
+    >
+      <option value="All statuses">All statuses</option>
+      <option value="Active">Active</option>
+      <option value="Deactivated">Deactivated</option>
+      <option value="Pending Approval">Pending Approval</option>
+      <option value="Pending Verification">Pending Verification</option>
+    </select>
+
+    <svg
+      className="pointer-events-none absolute right-4 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-500"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <path d="m5 7.5 5 5 5-5" />
+    </svg>
+  </div>
+</th>
                 <th scope="col" className="px-4 py-3 text-center font-semibold">
                   View
                 </th>
