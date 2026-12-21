@@ -310,6 +310,7 @@ export async function registerAdvisor(input: RegisterAdvisorInput) {
       const profile = await tx.advisor_profiles.create({
         data: {
           user_id: user.user_id,
+          full_name: input.full_name,
           phone: input.phone,
           nic: input.nic,
           registration_number: input.registration_number,
@@ -371,6 +372,7 @@ export async function getAuthenticatedUser(auth0UserId: string) {
       },
       advisor_profiles: {
         select: {
+          full_name: true,
           qualifications: true,
           experience_years: true,
         },

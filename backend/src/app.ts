@@ -2,9 +2,13 @@ import express from "express";
 import cors from "cors";
 
 import authRoutes from "./routes/auth.routes.js";
+
 import adminRoutes from "./routes/admin.routes.js";
 import taxRuleRoutes from "./routes/taxRule.routes.js";
+
 import documentRoutes from "./routes/document.routes.js";
+
+import advisorProfileRoutes from "./routes/advisor-profile.routes.js";
 
 const app = express();
 
@@ -27,9 +31,13 @@ app.use(express.json());
 
 // Routes
 app.use("/api/auth", authRoutes);
+
 app.use("/api/admin", adminRoutes);
 app.use("/api/admin/tax-rules", taxRuleRoutes);
+
 app.use("/api/documents", documentRoutes);
+
+app.use("/api/advisor/profile", advisorProfileRoutes);
 
 // Health check endpoint
 app.get("/health", (_req, res) => {
