@@ -1,53 +1,94 @@
+import { getAccessToken } from "../auth/session";
+
 export interface Advisor {
-  id: string
-  initials: string
-  name: string
-  title: string
-  specialization: string
-  years: number
-  location: string
-  about: string
-  phone: string
-  email: string
-  address: string
-  hours: string
-  services: string[]
+  id: string;
+  initials: string;
+  name: string;
+  title: string;
+  specialization: string | null;
+  years: number | null;
+  location: string | null;
+  about: string | null;
+  phone: string | null;
+  email: string;
+  services: string[];
+  profilePictureUrl: string | null;
 }
 
-const SERVICES = [
-  'Individual Tax Consultation',
-  'Tax Return Preparation',
-  'Tax Planning and Advisory',
-  'Income Tax Compliance',
-  'Review of Tax Assessments',
-]
+interface ApiAdvisor {
+  advisor_id: string;
+  full_name: string | null;
+  qualifications: string | null;
+  experience_years: number | null;
+  specialization: string | null;
+  location: string | null;
+  about: string | null;
+  services: string[];
+  profile_picture_url: string | null;
+  phone: string | null;
+  users: { email: string };
+}
 
-const ABOUT =
-  'Experienced tax advisor providing comprehensive tax consultation services for individuals and small to medium businesses. Specialises in income tax planning, return preparation and compliance with Sri Lankan tax regulations.'
+interface ApiResponse<T> {
+  status: string;
+  message?: string;
+  data?: T;
+}
 
-// Sample data (as in the Figma). Replace with API data later.
-export const ADVISORS: Advisor[] = [
-  {
-    id: 's-fernando', initials: 'SF', name: 'S. Fernando', title: 'Chartered Accountant',
-    specialization: 'Individual tax planning', years: 6, location: 'Colombo',
-    about: ABOUT, phone: '077 187 6453', email: 's.fernando@example.com',
-    address: 'No. 45, Galle Road, Colombo 03', hours: 'Monday - Friday, 8:00 AM - 5:00 PM',
-    services: SERVICES,
-  },
-  {
-    id: 'n-perera', initials: 'NP', name: 'N. Perera', title: 'Tax Consultant',
-    specialization: 'Business and self-employment', years: 8, location: 'Kandy',
-    about: ABOUT, phone: '077 123 4567', email: 'n.perera@example.com',
-    address: 'No. 12, Peradeniya Road, Kandy', hours: 'Monday - Friday, 8:30 AM - 5:00 PM',
-    services: SERVICES,
-  },
-  {
-    id: 'd-jayasinghe', initials: 'DJ', name: 'D. Jayasinghe', title: 'Tax Practitioner',
-    specialization: 'Tax return preparation', years: 11, location: 'Galle',
-    about: ABOUT, phone: '077 765 4321', email: 'd.jayasinghe@example.com',
-    address: 'No. 8, Matara Road, Galle', hours: 'Monday - Saturday, 9:00 AM - 4:00 PM',
-    services: SERVICES,
-  },
-]
+function mapAdvisor(data: ApiAdvisor): Advisor {
+  const name = data.full_name || data.users.email.split("@")[0];
 
-export const getAdvisor = (id?: string) => ADVISORS.find((a) => a.id === id)
+  return {
+    id: data.advisor_id,
+    initials: name
+      .split(/\s+/)
+      .map((part) => part[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase(),
+    name,
+    title: data.qualifications || "Tax Advisor",
+    specialization: data.specialization,
+    years: data.experience_years,
+    location: data.location,
+    about: data.about,
+    phone: data.phone,
+    email: data.users.email,
+    services: data.services,
+    profilePictureUrl: data.profile_picture_url,
+  };
+}
+
+async function request<T>(path: string): Promise<T> {
+  const token = getAccessToken();
+
+  if (!token) {
+    throw new Error("Please sign in again to view advisors.");
+  }
+
+  const response = await fetch(
+    `${import.meta.env.VITE_API_BASE_URL}/api/advisors${path}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  const result = (await response.json()) as ApiResponse<T>;
+
+  if (!response.ok) {
+    throw new Error(result.message || "Unable to load advisors.");
+  }
+
+  if (result.data === undefined) {
+    throw new Error("The server returned no advisor data.");
+  }
+
+  return result.data;
+}
+
+export async function getAdvisors(): Promise<Advisor[]> {
+  const data = await request<ApiAdvisor[]>("");
+  return data.map(mapAdvisor);
+}
+
+export async function getAdvisor(id: string): Promise<Advisor> {
+  const data = await request<ApiAdvisor>(`/${encodeURIComponent(id)}`);
+  return mapAdvisor(data);
+}

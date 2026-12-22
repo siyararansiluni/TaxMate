@@ -10,6 +10,8 @@ import documentRoutes from "./routes/document.routes.js";
 
 import advisorProfileRoutes from "./routes/advisor-profile.routes.js";
 
+import advisorDirectoryRoutes from "./routes/advisor-directory.routes.js";
+
 const app = express();
 
 // Global middleware
@@ -38,6 +40,8 @@ app.use("/api/admin/tax-rules", taxRuleRoutes);
 app.use("/api/documents", documentRoutes);
 
 app.use("/api/advisor/profile", advisorProfileRoutes);
+
+app.use("/api/advisors", advisorDirectoryRoutes);
 
 // Health check endpoint
 app.get("/health", (_req, res) => {
