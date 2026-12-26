@@ -30,7 +30,7 @@ export async function sendPasswordResetEmail(
     auth: { user, pass },
   });
 
-  const resetUrl = new URL("/login", appBaseUrl);
+  const resetUrl = new URL("/", appBaseUrl);
   resetUrl.hash = `reset=${encodeURIComponent(token)}`;
 
   await transporter.sendMail({
