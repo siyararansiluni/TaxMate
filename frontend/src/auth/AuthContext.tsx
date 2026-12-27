@@ -61,9 +61,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           {
             email: authenticatedUser.email,
             name:
-              authenticatedUser.taxpayer_profile?.full_name ||
-              authenticatedUser.advisor_profile?.qualifications ||
-              "TaxMate User",
+  authenticatedUser.taxpayer_profile?.full_name ||
+  authenticatedUser.advisor_profile?.full_name ||
+  authenticatedUser.email,
             role,
           },
           isRememberedSession()

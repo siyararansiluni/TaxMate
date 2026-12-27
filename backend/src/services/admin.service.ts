@@ -181,3 +181,23 @@ export async function deleteAdminUserById(userId: string) {
     where: { user_id: userId },
   });
 }
+export async function listPendingAdvisorApplications() {
+  return prisma.advisor_applications.findMany({
+    where: { status: "PENDING" },
+    select: {
+      application_id: true,
+      created_at: true,
+      advisor_profiles: {
+        select: {
+          full_name: true,
+          qualifications: true,
+          experience_years: true,
+          specialization: true,
+          registration_number: true,
+          users: { select: { email: true } },
+        },
+      },
+    },
+    orderBy: { created_at: "asc" },
+  });
+}

@@ -418,7 +418,10 @@ export default function Login() {
         email: string;
         roles: Role[];
         taxpayer_profile: { full_name: string } | null;
-        advisor_profile: { qualifications: string | null } | null;
+        advisor_profile: {
+  full_name: string | null;
+  qualifications: string | null;
+} | null;
       };
 
       const role = authenticatedUser.roles[0];
@@ -436,10 +439,10 @@ export default function Login() {
       saveSession(
         {
           email: authenticatedUser.email,
-          name:
-            authenticatedUser.taxpayer_profile?.full_name ||
-            authenticatedUser.advisor_profile?.qualifications ||
-            "TaxMate User",
+         name:
+  authenticatedUser.taxpayer_profile?.full_name ||
+  authenticatedUser.advisor_profile?.full_name ||
+  authenticatedUser.email,
           role,
         },
         rememberMe

@@ -9,6 +9,7 @@ export interface TaxMateUser {
     full_name: string;
   } | null;
   advisor_profile: {
+    full_name: string | null;
     qualifications: string | null;
     experience_years: number | null;
   } | null;
