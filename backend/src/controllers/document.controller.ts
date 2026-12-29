@@ -3,6 +3,8 @@ import type { Request, Response } from "express";
 import {
   getDocumentsForUser,
   uploadDocumentForUser,
+  getDocumentFileForUser,
+  deleteDocumentForUser,
 } from "../services/document.service.js";
 
 type UploadedFile = {
@@ -181,3 +183,142 @@ if (!fileName || fileName.length > 255) {
     });
   }
 }
+
+
+export async function getDocumentFileController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const auth0UserId = req.auth?.payload.sub;
+  const documentId = req.params.documentId;
+
+  if (typeof auth0UserId !== "string") {
+    res.status(401).json({
+      status: "error",
+      message: "Invalid authentication token",
+    });
+    return;
+  }
+
+  if (typeof documentId !== "string" || !documentId.trim()) {
+    res.status(400).json({
+      status: "error",
+      message: "Invalid document ID",
+    });
+    return;
+  }
+
+  try {
+    const document = await getDocumentFileForUser(
+      auth0UserId,
+      documentId
+    );
+
+    if (!document) {
+      res.status(404).json({
+        status: "error",
+        message: "Document not found",
+      });
+      return;
+    }
+
+    const allowedTypes = [
+      "application/pdf",
+      "image/jpeg",
+      "image/png",
+    ];
+
+    if (!allowedTypes.includes(document.fileType)) {
+      res.status(400).json({
+        status: "error",
+        message: "Unsupported document file type",
+      });
+      return;
+    }
+
+    const safeFileName = encodeURIComponent(document.fileName);
+
+    res.setHeader("Content-Type", document.fileType);
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename*=UTF-8''${safeFileName}`
+    );
+    res.setHeader("Content-Length", document.fileBuffer.length);
+
+    res.status(200).send(document.fileBuffer);
+  } catch (error) {
+    console.error("Get document file error:", error);
+
+    res.status(500).json({
+      status: "error",
+      message: "Failed to retrieve document file",
+    });
+  }
+}
+
+
+export async function deleteDocumentController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const auth0UserId = req.auth?.payload.sub;
+  const documentId = req.params.documentId;
+
+  if (typeof auth0UserId !== "string") {
+    res.status(401).json({
+      status: "error",
+      message: "Invalid authentication token",
+    });
+    return;
+  }
+
+  if (
+    typeof documentId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(documentId)
+  ) {
+    res.status(400).json({
+      status: "error",
+      message: "Invalid document ID",
+    });
+    return;
+  }
+
+  try {
+    const deleted = await deleteDocumentForUser(
+      auth0UserId,
+      documentId
+    );
+
+    if (!deleted) {
+      res.status(404).json({
+        status: "error",
+        message: "Document not found",
+      });
+      return;
+    }
+
+    res.status(200).json({
+      status: "success",
+      message: "Document deleted successfully",
+    });
+  } catch (error) {
+    console.error("Delete document error:", error);
+
+    if (
+      error instanceof Error &&
+      error.message === "Taxpayer profile not found"
+    ) {
+      res.status(404).json({
+        status: "error",
+        message: error.message,
+      });
+      return;
+    }
+
+    res.status(500).json({
+      status: "error",
+      message: "Failed to delete document",
+    });
+  }
+}
+

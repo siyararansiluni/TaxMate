@@ -215,3 +215,120 @@ export async function uploadDocumentForUser(
     }
   );
 }
+
+
+// Get the actual file content of a document belonging to the logged-in taxpayer
+export async function getDocumentFileForUser(
+  auth0UserId: string,
+  documentId: string
+) {
+  // Find the logged-in taxpayer
+  const taxpayer = await prisma.taxpayer_profiles.findFirst({
+    where: {
+      users: {
+        auth0_user_id: auth0UserId,
+      },
+    },
+    select: {
+      taxpayer_id: true,
+    },
+  });
+
+  if (!taxpayer) {
+    throw new Error("Taxpayer profile not found");
+  }
+
+  // Find the requested document and verify its ownership
+  const document = await prisma.documents.findFirst({
+    where: {
+      document_id: documentId,
+      taxpayer_id: taxpayer.taxpayer_id,
+    },
+    select: {
+      file_name: true,
+      file_type: true,
+      large_object_oid: true,
+    },
+  });
+
+  if (!document || !document.large_object_oid) {
+    return null;
+  }
+
+  // Retrieve the actual file content from PostgreSQL Large Object storage
+  const result = await prisma.$queryRaw<
+    Array<{ file_data: Buffer }>
+  >`
+    SELECT lo_get(${document.large_object_oid}::oid) AS file_data
+  `;
+
+  const fileData = result[0]?.file_data;
+
+  if (!fileData) {
+    return null;
+  }
+
+  return {
+    fileName: document.file_name,
+    fileType: document.file_type,
+    fileBuffer: Buffer.from(fileData),
+  };
+}
+
+
+// Permanently delete a document and its stored file
+export async function deleteDocumentForUser(
+  auth0UserId: string,
+  documentId: string
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    // Find the logged-in taxpayer
+    const taxpayer = await tx.taxpayer_profiles.findFirst({
+      where: {
+        users: {
+          auth0_user_id: auth0UserId,
+        },
+      },
+      select: {
+        taxpayer_id: true,
+      },
+    });
+
+    if (!taxpayer) {
+      throw new Error("Taxpayer profile not found");
+    }
+
+    // Find the document and verify ownership
+    const document = await tx.documents.findFirst({
+      where: {
+        document_id: documentId,
+        taxpayer_id: taxpayer.taxpayer_id,
+      },
+      select: {
+        document_id: true,
+        large_object_oid: true,
+      },
+    });
+
+    if (!document) {
+      return false;
+    }
+
+    // Remove the actual file from PostgreSQL Large Object storage
+    if (document.large_object_oid !== null) {
+      await tx.$queryRaw`
+        SELECT lo_unlink(${document.large_object_oid}::oid)
+      `;
+    }
+
+    // Delete the document record
+    // Related return_documents links are removed by ON DELETE CASCADE.
+    await tx.documents.delete({
+      where: {
+        document_id: document.document_id,
+      },
+    });
+
+    return true;
+  });
+}

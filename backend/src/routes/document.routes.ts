@@ -6,6 +6,8 @@ import { requireActiveAccount } from "../middleware/requireActiveAccount.js";
 import {
   getDocumentsController,
   uploadDocumentController,
+  getDocumentFileController,
+  deleteDocumentController,
 } from "../controllers/document.controller.js";
 import {
   documentUpload,
@@ -19,6 +21,12 @@ router.use(checkJwt, requireActiveAccount);
 
 // Get logged-in taxpayer's documents
 router.get("/", getDocumentsController);
+
+// Get the actual uploaded document file
+router.get("/:documentId/file", getDocumentFileController);
+
+// Permanently delete an uploaded document
+router.delete("/:documentId", deleteDocumentController);
 
 // Upload a document
 router.post(
