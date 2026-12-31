@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import {
   getDocumentsForUser,
   uploadDocumentForUser,
+  getDocumentFileForUser,
 } from "../services/document.service.js";
 
 type UploadedFile = {
@@ -178,6 +179,93 @@ if (!fileName || fileName.length > 255) {
     res.status(500).json({
       status: "error",
       message: "Failed to upload document",
+    });
+  }
+}
+
+export async function viewDocumentController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  await sendDocumentFile(req, res, "inline");
+}
+
+export async function downloadDocumentController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  await sendDocumentFile(req, res, "attachment");
+}
+
+async function sendDocumentFile(
+  req: Request,
+  res: Response,
+  disposition: "inline" | "attachment"
+): Promise<void> {
+  const auth0UserId = req.auth?.payload.sub;
+
+  if (typeof auth0UserId !== "string") {
+    res.status(401).json({
+      status: "error",
+      message: "Invalid authentication token",
+    });
+    return;
+  }
+
+  try {
+    const documentId = req.params.documentId;
+
+    if (typeof documentId !== "string" || !documentId.trim()) {
+      res.status(400).json({
+        status: "error",
+        message: "Invalid document ID",
+      });
+      return;
+    }
+
+    const document = await getDocumentFileForUser(
+      auth0UserId,
+      documentId
+    );
+
+    const safeFileName = document.fileName.replace(/[\r\n"]/g, "_");
+
+    res.setHeader("Content-Type", document.fileType);
+    res.setHeader(
+      "Content-Disposition",
+      `${disposition}; filename="${safeFileName}"; filename*=UTF-8''${encodeURIComponent(document.fileName)}`
+    );
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
+
+    res.status(200).send(document.fileBuffer);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+
+    if (
+      message === "Document not found" ||
+      message === "Document file not found"
+    ) {
+      res.status(404).json({
+        status: "error",
+        message: "Document not found",
+      });
+      return;
+    }
+
+    if (message === "Taxpayer profile not found") {
+      res.status(404).json({
+        status: "error",
+        message,
+      });
+      return;
+    }
+
+    console.error("Get document file error:", error);
+
+    res.status(500).json({
+      status: "error",
+      message: "Failed to retrieve document file",
     });
   }
 }
