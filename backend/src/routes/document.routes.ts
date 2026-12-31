@@ -6,6 +6,8 @@ import { requireActiveAccount } from "../middleware/requireActiveAccount.js";
 import {
   getDocumentsController,
   uploadDocumentController,
+  viewDocumentController,
+  downloadDocumentController
 } from "../controllers/document.controller.js";
 import {
   documentUpload,
@@ -27,5 +29,11 @@ router.post(
   validateDocumentContent,
   uploadDocumentController
 );
+
+// View a document
+router.get("/:documentId/view", viewDocumentController);
+
+// Download a document
+router.get("/:documentId/download", downloadDocumentController);
 
 export default router;

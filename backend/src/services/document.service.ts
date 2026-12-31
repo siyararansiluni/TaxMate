@@ -215,3 +215,62 @@ export async function uploadDocumentForUser(
     }
   );
 }
+
+export async function getDocumentFileForUser(
+  auth0UserId: string,
+  documentId: string
+) {
+  // Find the logged-in taxpayer
+  const taxpayer = await prisma.taxpayer_profiles.findFirst({
+    where: {
+      users: {
+        auth0_user_id: auth0UserId,
+      },
+    },
+    select: {
+      taxpayer_id: true,
+    },
+  });
+
+  if (!taxpayer) {
+    throw new Error("Taxpayer profile not found");
+  }
+
+  // Find only a document belonging to this taxpayer
+  const document = await prisma.documents.findFirst({
+    where: {
+      document_id: documentId,
+      taxpayer_id: taxpayer.taxpayer_id,
+    },
+    select: {
+      file_name: true,
+      file_type: true,
+      large_object_oid: true,
+    },
+  });
+
+  if (!document) {
+    throw new Error("Document not found");
+  }
+
+  if (!document.large_object_oid) {
+    throw new Error("Document file not found");
+  }
+
+  // Retrieve file content from PostgreSQL Large Object storage
+  const result = await prisma.$queryRaw<
+    Array<{ file_data: Uint8Array }>
+  >`
+    SELECT lo_get(${document.large_object_oid}::oid) AS file_data
+  `;
+
+  if (!result[0]?.file_data) {
+    throw new Error("Document file not found");
+  }
+
+  return {
+    fileName: document.file_name,
+    fileType: document.file_type,
+    fileBuffer: Buffer.from(result[0].file_data),
+  };
+}

@@ -1,6 +1,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getAccessToken } from "../auth/session";
+import { Eye, Download, Trash2 } from "lucide-react";
 
 type Category =
   | "Income proof"
@@ -409,37 +410,91 @@ const taxPeriodId = selectedTaxPeriod.tax_period_id;
     setUploading(false);
   }
 };
-  // Demo view/download functionality
-  const openDocument = (
-    doc: DocumentItem,
-    download = false
-  ) => {
-    if (!doc.file) {
-      setError(
-        "This document is not available for viewing or downloading yet."
-      );
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      return;
+ // View and download documents using the backend API
+const openDocument = async (
+  doc: DocumentItem,
+  download = false
+) => {
+  const token = getAccessToken();
+
+  if (!token) {
+    setError("Please log in again.");
+    return;
+  }
+
+  // Open a tab immediately to avoid browser popup blocking
+  const viewWindow = download
+    ? null
+    : window.open("about:blank", "_blank");
+
+  if (!download && !viewWindow) {
+    setError("Please allow pop-ups to view this document.");
+    return;
+  }
+
+  try {
+    setError("");
+
+    const action = download ? "download" : "view";
+
+    const response = await fetch(
+      `${import.meta.env.VITE_API_BASE_URL}/api/documents/${encodeURIComponent(doc.id)}/${action}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    if (!response.ok) {
+      let message = "Failed to retrieve document.";
+
+      try {
+        const result = await response.json();
+        message = result.message || message;
+      } catch {
+        // Use the default error message
+      }
+
+      throw new Error(message);
     }
 
-    const url = URL.createObjectURL(doc.file);
-    const link = document.createElement("a");
+    const blob = await response.blob();
 
-    link.href = url;
+    if (blob.size === 0) {
+      throw new Error("The document file is empty.");
+    }
+
+    const url = URL.createObjectURL(blob);
 
     if (download) {
+      const link = document.createElement("a");
+      link.href = url;
       link.download = doc.name;
-    } else {
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } else if (viewWindow) {
+      viewWindow.location.href = url;
     }
 
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 60000);
 
-    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-  };
+  } catch (err) {
+    viewWindow?.close();
+
+    setError(
+      err instanceof Error
+        ? err.message
+        : "Something went wrong."
+    );
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+};
 
   // Demo delete functionality - backend delete is not connected yet
   const confirmDelete = () => {
@@ -653,29 +708,35 @@ const taxPeriodId = selectedTaxPeriod.tax_period_id;
                     </td>
 
                     <td className="px-5 py-4">
-                      <div className="flex gap-3">
-                        <button
-                          type="button"
+                    <div className="flex items-center gap-3">
+                    <button
+                      type="button"
                           onClick={() => openDocument(doc)}
-                          className="font-medium text-blue-600 hover:underline"
-                        >
-                          View
+                          title="View"
+                          aria-label="View document"
+                          className="text-blue-600 hover:text-blue-800 transition-colors"
+                    >
+                        <Eye size={19} />
                         </button>
 
                         <button
                           type="button"
                           onClick={() => openDocument(doc, true)}
-                          className="font-medium text-blue-600 hover:underline"
+                          title="Download"
+                          aria-label="Download document"
+                          className="text-blue-600 hover:text-blue-800 transition-colors"
                         >
-                          Download
+                          <Download size={19} />
                         </button>
 
                         <button
                           type="button"
                           onClick={() => setDeleteId(doc.id)}
-                          className="font-medium text-red-600 hover:underline"
+                          title="Delete"
+                          aria-label="Delete document"
+                          className="text-red-600 hover:text-red-800 transition-colors"
                         >
-                          Delete
+                          <Trash2 size={19} />
                         </button>
                       </div>
                     </td>
